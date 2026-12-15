@@ -103,7 +103,7 @@ async def submit_order(
     return SubmitOrderResult(
         accepted=True,
         product_id=stored_product_id,  # on a repeat, the FIRST product_id, not a new one
-        message="order accepted" if is_new else "duplicate order_id: already accepted",
+        message="order accepted",   # identical on a repeat: the contract checks the same answer
     )
 
 

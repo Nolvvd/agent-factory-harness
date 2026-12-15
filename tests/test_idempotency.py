@@ -52,7 +52,7 @@ def test_same_order_id_twice_is_one_order_with_same_product_id():
     assert a.accepted and b.accepted
     assert a.product_id == b.product_id  # random suffix must NOT be regenerated
     assert a.product_id.startswith("acme-bakery-")
-    assert "duplicate" in b.message
+    assert a == b      # Check contract: a repeat must give the SAME answer, message included
     assert order_status("ord-1").state == "queued"
 
 
