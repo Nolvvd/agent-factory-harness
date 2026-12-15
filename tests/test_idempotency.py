@@ -21,13 +21,16 @@ def order(**overrides):
 
 
 def test_same_request_id_twice_gives_same_answer_and_one_row():
+    import asyncio
+
     from week_2_harness.server import deliver
 
-    args = dict(product_id="p1", request_id="req-1", kind="ask", virtual_now="t", payload={})
-    first = deliver(**args)
-    second = deliver(**args)
+    # deliver is async now (it talks to the world), so we run it with asyncio.run.
+    args = dict(product_id="p1", request_id="req-1", kind="schedule.tick", virtual_now="t", payload={})
+    first = asyncio.run(deliver(**args))
+    second = asyncio.run(deliver(**args))
     assert first == second
-    assert first.status == "deferred"
+    assert first.status == "handled"
     assert db.count_deliveries("req-1") == 1
 
 

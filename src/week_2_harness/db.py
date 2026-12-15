@@ -38,6 +38,20 @@ def connect() -> sqlite3.Connection:
             result     TEXT NOT NULL,      -- the exact answer we gave, stored as JSON
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
+        -- Refunds waiting for a person in #refund-approvals.
+        CREATE TABLE IF NOT EXISTS pending_approvals (
+            approval_key TEXT PRIMARY KEY,
+            ticket_id    TEXT NOT NULL,
+            data         TEXT NOT NULL,    -- what to do once approved (JSON)
+            state        TEXT NOT NULL DEFAULT 'pending',
+            created_at   TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        -- approval.decided events already handled (so a repeat does nothing).
+        CREATE TABLE IF NOT EXISTS processed_events (
+            event_id   TEXT PRIMARY KEY,
+            result     TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
         """
     )
     return conn
@@ -74,3 +88,66 @@ def save_delivery_once(request_id: str, result: dict) -> dict:
 def count_deliveries(request_id: str) -> int:
     with connect() as conn:
         return conn.execute("SELECT COUNT(*) FROM deliveries WHERE request_id = ?", (request_id,)).fetchone()[0]
+
+
+def get_delivery(request_id: str) -> dict | None:
+    """The stored answer for a request_id, or None if we have not answered it yet."""
+    with connect() as conn:
+        row = conn.execute("SELECT result FROM deliveries WHERE request_id = ?", (request_id,)).fetchone()
+    return json.loads(row["result"]) if row else None
+
+
+def latest_order_for_product(product_id: str) -> dict | None:
+    """The newest order for a product (its payload holds the world URL and tokens)."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM orders WHERE product_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (product_id,),
+        ).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    d["payload"] = json.loads(d["payload"])
+    return d
+
+
+# ---------- refund approvals ----------
+
+def save_pending_approval(approval_key: str, ticket_id: str, data: dict) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO pending_approvals (approval_key, ticket_id, data) VALUES (?, ?, ?)",
+            (approval_key, ticket_id, json.dumps(data)),
+        )
+
+
+def get_pending_approval(approval_key: str | None = None, ticket_id: str | None = None) -> dict | None:
+    with connect() as conn:
+        if approval_key:
+            row = conn.execute("SELECT * FROM pending_approvals WHERE approval_key = ?",
+                               (approval_key,)).fetchone()
+        else:
+            row = conn.execute("SELECT * FROM pending_approvals WHERE ticket_id = ? "
+                               "ORDER BY rowid DESC LIMIT 1", (ticket_id,)).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    d["data"] = json.loads(d["data"])
+    return d
+
+
+def set_approval_state(approval_key: str, state: str) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE pending_approvals SET state = ? WHERE approval_key = ?", (state, approval_key))
+
+
+def get_processed_event(event_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT result FROM processed_events WHERE event_id = ?", (event_id,)).fetchone()
+    return json.loads(row["result"]) if row else None
+
+
+def save_processed_event(event_id: str, result: dict) -> None:
+    with connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO processed_events (event_id, result) VALUES (?, ?)",
+                     (event_id, json.dumps(result)))

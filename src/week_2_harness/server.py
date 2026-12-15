@@ -16,6 +16,9 @@ from mcp.server.mcpserver import MCPServer  # mcp 2.x: FastMCP was renamed MCPSe
 from mcp.server.transport_security import TransportSecuritySettings
 
 from week_2_harness import db
+from week_2_harness.refund_desk.app import handle_delivery
+from week_2_harness.refund_desk.policy import POLICY_V1
+from week_2_harness.world import WorldClient
 from week_2_harness.auth import SignatureMiddleware
 from week_2_harness.models import (
     DeliverResult,
@@ -90,17 +93,45 @@ def order_status(order_id: str) -> OrderStatusResult:
     return OrderStatusResult(state=row["state"], stage="intake", note="received, waiting to start")
 
 
+# The product's live version and the policy it runs. One version for now;
+# a change order will add "1.1.0" with POLICY_V2.
+LIVE_VERSIONS = {"1.0.0": POLICY_V1}
+LIVE_VERSION = "1.0.0"
+
+
+def open_world(world: dict) -> WorldClient:
+    """Make a world client for a stored order. Tests replace this with a fake world."""
+    return WorldClient(world["mcp_url"], world["app_token"])
+
+
 @mcp.tool()
-def deliver(
+async def deliver(
     product_id: str,
     request_id: str,
     kind: str,
     virtual_now: str,
     payload: dict,
 ) -> DeliverResult:
-    """Answer a delivery request. A repeated request_id gets the first stored answer back."""
-    stub = DeliverResult(request_id=request_id, status="deferred", served_by_version="0.0.0", summary="stub")
-    return DeliverResult(**db.save_delivery_once(request_id, stub.model_dump()))
+    """Answer a delivery request. A repeated request_id gets the first stored answer back
+    and does nothing again (no second refund, no second reply)."""
+    seen = db.get_delivery(request_id)
+    if seen is not None:
+        return DeliverResult(**seen)
+
+    policy = LIVE_VERSIONS[LIVE_VERSION]
+    if kind.startswith("schedule."):
+        status, summary = await handle_delivery(kind, payload, virtual_now, None, policy)
+    else:
+        order = db.latest_order_for_product(product_id)
+        if order is None:
+            status, summary = "rejected", f"unknown product_id {product_id!r}"
+        else:
+            async with open_world(order["payload"]["world"]) as world:
+                status, summary = await handle_delivery(kind, payload, virtual_now, world, policy)
+
+    result = DeliverResult(request_id=request_id, status=status,
+                           served_by_version=LIVE_VERSION, summary=summary)
+    return DeliverResult(**db.save_delivery_once(request_id, result.model_dump()))
 
 
 def transport_security() -> TransportSecuritySettings:
