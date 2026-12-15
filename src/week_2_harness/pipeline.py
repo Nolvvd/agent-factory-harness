@@ -69,7 +69,8 @@ def _release(product_id: str, version: str, sha: str | None, policy_name: str) -
     if sha and re.fullmatch(r"[0-9a-f]{7,64}", sha):
         release["commit_sha"] = sha
     public = os.environ.get("PUBLIC_URL", "").rstrip("/")
-    if public.startswith("https://"):
+    # Over relay the guide says: omit webhook_url and endpoints (webhooks come through the relay).
+    if public.startswith("https://") and os.environ.get("HARNESS_TRANSPORT") != "relay":
         release["webhook_url"] = f"{public}/webhooks/{product_id}"
         release["endpoints"] = {"health": f"{public}/health"}
     return release

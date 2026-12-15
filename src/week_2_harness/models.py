@@ -22,7 +22,7 @@ class World(BaseModel):
     webhook_secret: str | None = Field(default=None, repr=False)
     inbound_url: str | None = None
     inbound_secret: str | None = Field(default=None, repr=False)
-    expires_at: str
+    expires_at: str | None = None   # lenient: never reject an order over a missing extra field
 
 
 class DescribeResult(BaseModel):

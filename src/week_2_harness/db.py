@@ -243,3 +243,13 @@ def get_ticket_outcome(ticket_id: str) -> dict | None:
         row = conn.execute("SELECT status, summary FROM ticket_outcomes WHERE ticket_id = ?",
                            (ticket_id,)).fetchone()
     return dict(row) if row else None
+
+
+def product_for_run(run_id: str) -> str | None:
+    """The product an order of this run_id belongs to (relay webhooks carry run_id, not product_id)."""
+    with connect() as conn:
+        rows = conn.execute("SELECT product_id, payload FROM orders ORDER BY created_at DESC, rowid DESC").fetchall()
+    for row in rows:
+        if json.loads(row["payload"]).get("run_id") == run_id:
+            return row["product_id"]
+    return None
