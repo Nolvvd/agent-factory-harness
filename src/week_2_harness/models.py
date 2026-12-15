@@ -18,6 +18,10 @@ class World(BaseModel):
     # repr=False: the tokens never show up if a World object is printed or logged.
     factory_token: str = Field(repr=False)
     app_token: str = Field(repr=False)
+    # Signs the webhooks the world POSTs to our release.webhook_url (approval.decided, refund.settled).
+    webhook_secret: str | None = Field(default=None, repr=False)
+    inbound_url: str | None = None
+    inbound_secret: str | None = Field(default=None, repr=False)
     expires_at: str
 
 
@@ -40,7 +44,7 @@ class OrderStatusResult(BaseModel):
     state: OrderState
     stage: str
     note: str
-    release: dict | None = None
+    release: str | None = None   # the contract wants the version string, e.g. "1.0.0"
 
 
 class DeliverResult(BaseModel):

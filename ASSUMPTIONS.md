@@ -1,14 +1,26 @@
 # Assumptions (refund desk ↔ Sim Hours world)
 
-These were guessed before the world was published. Each needs checking; they will feed CLAIMS.md.
+Status after reading `docs/factory-contract.md` and `docs/halden-preview.md` (15 Dec 2026):
+**CONFIRMED** = the guide says so; **FIXED** = it said otherwise, and the code now follows it;
+**STILL OPEN** = check against the live world (the Phase 1 discovery files in
+`data/discovery/<run_id>/` will show the real tool schemas, people's answers and policy page).
+These feed CLAIMS.md later.
 
-1. Tool argument names and result shapes (ticket fields, order fields `delivered_on`, `lines`, `price_paid`, returns `count`) are guessed; dotted names like `helpdesk.get_ticket` are also accepted. Check against live world (`tools/list`).
-2. `approval.decided` payload has `event_id`, `approval_key`, `decision` ("approved"/"rejected"); `approved: true` and lookup by `ticket_id` are also accepted. Check against live world.
-5. The day 31–60 exchange-or-credit offer moves no money: we reply, set `waiting_on_customer`, and nothing yet handles the customer's choice. Check against live world (which event carries the reply).
-6. If a world call fails mid-delivery, the delivery is not stored, so Sim Hours may resend it; idempotency keys stop a second payment. Check against live world (retry behaviour of deliveries).
-7. Product calls to the world use `app_token`; `factory_token` is assumed to be for build-time only. Check against live world.
-8. A ticket follows the policy in force when it was OPENED (brief: "Tickets opened after the change follow it"). Open time = ticket `created_at`/`opened_at`; if neither exists, the delivery's virtual_now. Check against live world (ticket field name).
-9. A change order is NOT read for its content: change #1 → version 1.1.0 with the holiday policy (POLICY_V2), the only change the brief describes. Another change has no known policy, so that order fails. Check against live world.
-10. An exchange-or-credit OFFER above the approval limit is sent without waiting for approval, because no money moves until the customer accepts. Check with brief/tutors.
-11. The world URL in the order also serves `mark_build_complete` / `report_change_live` (factory_token). Release `endpoints.mcp` comes from PUBLIC_URL in .env (your ngrok https URL) and is left out if PUBLIC_URL isn't set. Check against live world.
-12. A version goes live (in our harness) before we tell Sim Hours. If that call fails after 3 retries, the order stays `live` with a note, and the call is not retried later.
+1. FIXED: tool names are exact (no dotted aliases). Money is integer US cents. The ticket message is the top-level `text` of `helpdesk_get_ticket`. Order lines carry `paid`, `list_price`, kit parts, `final_sale`, `refunded`, `remaining`; the order carries `gift` and `dispute_open`. `helpdesk_customer_returns` takes `customer, days`. `payments_find_orders` takes a customer id or email. STILL OPEN: the exact argument names of each tool (e.g. `line_id`, `amount`, `subject`). The client now reads each tool's JSON Schema from tools/list, renames our argument to the world's name, and logs any name it can't match. Check the log after the first run.
+2. FIXED: `approval.decided` and `refund.settled` arrive as signed webhooks at our `release.webhook_url` (`/webhooks/<product_id>`), signed with `world.webhook_secret`, body `{type, timestamp, data}`; approval data is `{approval_id, subject, amount, decision, by}`. We match on `approval_id` (returned by `teamchat_request_approval`), or the ticket id in the subject. Deduped on webhook-id and on approval/refund ids.
+3. CONFIRMED: status names are exactly `waiting_on_customer`, `with_person`, `solved`.
+4. CONFIRMED (brief): while approval is pending, there's only an internal note and no customer reply.
+5. STILL OPEN: the day 31–60 exchange-or-credit offer moves no money. We reply, set `waiting_on_customer`, and nothing yet handles the customer's choice.
+6. CONFIRMED: a failed delivery is not stored, so Sim Hours' one retry (same request_id) can finish it. Idempotency keys stop a second payment. Also FIXED: a re-delivery of the same ticket under a NEW request_id (the end-of-run sample) acts once (`ticket_outcomes` table).
+7. CONFIRMED: `factory_token` for discovery, practice services and release calls; `app_token` for live services in Phase 2.
+8. STILL OPEN: a ticket follows the policy in force when it was OPENED (brief: "Tickets opened after the change follow it"). Open time = the ticket's `created_at`/`opened_at`, else the delivery's virtual_now.
+9. CONFIRMED (guide): the change order is the holiday change (45 days for Nov 15–Dec 31 deliveries, +10% on late credit, $150 limit) → 1.1.0 with POLICY_V2. We still don't parse the change order's text.
+10. STILL OPEN: an exchange-or-credit OFFER above the approval limit is sent without approval, since no money moves until the customer accepts. Ask Tomás.
+11. FIXED: `mark_build_complete` / `report_change_live` are factory tools on `world.mcp_url`. Release: `product_id` (always set), `version`, `repo_url`, `commit_sha`, `webhook_url = PUBLIC_URL/webhooks/<product_id>`, `endpoints = {"health": PUBLIC_URL/health}` (only when PUBLIC_URL is https). `order_status.release` is the version STRING.
+12. CONFIRMED: a version goes live in our harness before Sim Hours is told; if telling fails after the retries, the order stays live with a note.
+13. FIXED: dates. The shop runs on US Eastern time, so "day N" counts calendar dates in America/New_York, from virtual_now (never the wall clock).
+14. FIXED: during Check contract, `world.mcp_url` is synthetic. With a non-https world we make no world calls: deliveries answer "handled, no action" and the pipeline skips discovery and mark_build_complete.
+15. STILL OPEN: R5's original shipping fee isn't an order line, and `payments_refund` refunds ONE line. We try a refund on line "shipping" and, if the world refuses it, carry on (logged). Ask Tomás (a discovery question does).
+16. STILL OPEN: `payments_label` meaning. We create one label per return: `free=True` for Halden's error, else `free=False` (the $8 fee is already deducted from the amount).
+17. FIXED: the help desk has a short 503 outage. World calls retry up to 5 times (0.5, 1, 2, 4, 8 s), including world errors that say "unavailable".
+18. STILL OPEN: the policy page is read in Phase 1 and its numbers checked against POLICY_V1 (30/60 days, $8, $250, 15%, 1 year). A mismatch is flagged loudly in the order note and the log, but not applied automatically.

@@ -69,6 +69,21 @@ def connect() -> sqlite3.Connection:
             note     TEXT,
             release  TEXT
         );
+        -- First HTTP answer per webhook-id (Sim Hours retries reuse the id).
+        CREATE TABLE IF NOT EXISTS webhook_responses (
+            webhook_id TEXT PRIMARY KEY,
+            status     INTEGER NOT NULL,
+            headers    TEXT NOT NULL,
+            body       TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        -- What we did per ticket, so a re-delivery under a new request_id acts once only.
+        CREATE TABLE IF NOT EXISTS ticket_outcomes (
+            ticket_id  TEXT PRIMARY KEY,
+            status     TEXT NOT NULL,
+            summary    TEXT NOT NULL,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
         -- approval.decided events already handled (so a repeat does nothing).
         CREATE TABLE IF NOT EXISTS processed_events (
             event_id   TEXT PRIMARY KEY,
@@ -195,3 +210,36 @@ def get_order_progress(order_id: str) -> dict:
     if not row:
         return {"note": "", "release": None}
     return {"note": row["note"] or "", "release": json.loads(row["release"]) if row["release"] else None}
+
+
+# ---------- webhook retries ----------
+
+def save_webhook_response(webhook_id: str, status: int, headers: list, body: str) -> None:
+    with connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO webhook_responses (webhook_id, status, headers, body) "
+                     "VALUES (?, ?, ?, ?)", (webhook_id, status, json.dumps(headers), body))
+
+
+def get_webhook_response(webhook_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM webhook_responses WHERE webhook_id = ?", (webhook_id,)).fetchone()
+    if not row:
+        return None
+    return {"status": row["status"], "headers": json.loads(row["headers"]), "body": row["body"]}
+
+
+# ---------- ticket outcomes ----------
+
+def save_ticket_outcome(ticket_id: str, status: str, summary: str) -> None:
+    with connect() as conn:
+        conn.execute("INSERT INTO ticket_outcomes (ticket_id, status, summary) VALUES (?, ?, ?) "
+                     "ON CONFLICT(ticket_id) DO UPDATE SET status = excluded.status, "
+                     "summary = excluded.summary, updated_at = CURRENT_TIMESTAMP",
+                     (ticket_id, status, summary))
+
+
+def get_ticket_outcome(ticket_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT status, summary FROM ticket_outcomes WHERE ticket_id = ?",
+                           (ticket_id,)).fetchone()
+    return dict(row) if row else None

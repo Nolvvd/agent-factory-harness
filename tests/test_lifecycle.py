@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from fake_world import FakeWorld
+from fake_world import FakeWorld, make_line, make_order, make_ticket
 from week_2_harness import db, releases, server
 from week_2_harness.models import World
 from week_2_harness.refund_desk.policy import POLICY_V2
 
 NOW = "2026-12-14T09:00:00Z"
-WORLD = World(mcp_url="http://world.test/mcp", factory_token="ft-secret", app_token="at-secret",
+WORLD = World(mcp_url="https://world.test/mcp", factory_token="ft-secret", app_token="at-secret",
               expires_at="2027-01-01T00:00:00Z")
 
 
@@ -22,16 +22,12 @@ WORLD = World(mcp_url="http://world.test/mcp", factory_token="ft-secret", app_to
 def fake(monkeypatch):
     world = FakeWorld()
     # E3-like: delivered Oct 20, paid 160.00
-    world.orders["HT-1003"] = {"order_number": "HT-1003", "email": "cy@example.com",
-                               "delivered_on": "2026-10-20",
-                               "lines": [{"line_id": "L1", "name": "Boots", "price_paid": "160.00"}]}
-    world.tickets["T-E3"] = {"ticket_id": "T-E3", "customer_email": "cy@example.com",
-                             "subject": "Return", "body": "Order HT-1003, unused boots, refund please."}
-    world.tickets["T-E1b"] = {"ticket_id": "T-E1b", "customer_email": "ana@example.com",
-                              "subject": "Return", "body": "Order HT-1001, unused, refund please."}
-    world.tickets["T-OLD"] = {"ticket_id": "T-OLD", "customer_email": "ana@example.com",
-                              "created_at": "2026-12-10T08:00:00Z",   # opened BEFORE the change
-                              "subject": "Return", "body": "Order HT-1001, unused, refund please."}
+    world.orders["HT-1003"] = make_order("HT-1003", "cy@example.com", "2026-10-20T12:00:00-04:00",
+                                         [make_line("L1", "Boots", 16000)])
+    world.tickets["T-E3"] = make_ticket("T-E3", "cy@example.com", "Order HT-1003, unused boots, refund please.")
+    world.tickets["T-E1b"] = make_ticket("T-E1b", "ana@example.com", "Order HT-1001, unused, refund please.")
+    world.tickets["T-OLD"] = make_ticket("T-OLD", "ana@example.com", "Order HT-1001, unused, refund please.",
+                                         created_at="2026-12-10T08:00:00Z")   # opened BEFORE the change
     monkeypatch.setattr(server, "open_world", lambda w: world)
     monkeypatch.setattr("week_2_harness.pipeline.open_factory_world", lambda w: world)
     return world
@@ -62,7 +58,7 @@ def test_new_order_goes_live_and_marks_build_complete_once(fake):
     async def main():
         pid = await new_product()
         st = server.order_status("ord-new")
-        assert st.state == "live" and st.release["version"] == "1.0.0", st.note
+        assert st.state == "live" and st.release == "1.0.0", st.note   # a string, per the contract
         assert releases.get_live_version(pid) == "1.0.0"
         calls = fake.named("mark_build_complete")
         assert len(calls) == 1 and calls[0]["release"]["product_id"] == pid
@@ -98,7 +94,7 @@ def test_after_change_e1_needs_approval_and_e3_offers_167_20(fake):
         await change(pid)
         r1 = await deliver(pid, "req-1", "ticket.created", {"ticket_id": "T-E1"})
         assert r1.status == "deferred" and r1.served_by_version == "1.1.0"
-        assert fake.named("teamchat_request_approval")[0]["amount"] == "172.00"
+        assert fake.named("teamchat_request_approval")[0]["amount"] == 17200
         assert fake.named("payments_refund") == []
         r3 = await deliver(pid, "req-3", "ticket.created", {"ticket_id": "T-E3"})
         assert r3.status == "handled" and "167.20" in r3.summary
@@ -111,7 +107,7 @@ def test_ticket_opened_before_change_keeps_old_policy(fake):
         await change(pid)
         r = await deliver(pid, "req-old", "ticket.created", {"ticket_id": "T-OLD"})
         assert r.served_by_version == "1.1.0" and r.status == "handled"
-        assert [x["amount"] for x in fake.named("payments_refund")] == ["172.00"]
+        assert [x["amount"] for x in fake.named("payments_refund")] == [17200]
     asyncio.run(main())
 
 
@@ -129,7 +125,7 @@ def test_in_flight_delivery_finishes_on_old_version(fake):
         a = await first
         assert a.served_by_version == "1.0.0" and a.status == "handled"      # V1: 172 paid, no approval
         assert second.served_by_version == "1.1.0" and second.status == "deferred"
-        assert [x["amount"] for x in fake.named("payments_refund")] == ["172.00"]
+        assert [x["amount"] for x in fake.named("payments_refund")] == [17200]
     asyncio.run(main())
 
 
@@ -152,13 +148,12 @@ def test_approval_from_before_switch_pays_stored_amount(fake):
         pid = await new_product()
         r = await deliver(pid, "req-e2", "ticket.created", {"ticket_id": "T-E2"})
         assert r.status == "deferred" and r.served_by_version == "1.0.0"
-        ask = fake.named("teamchat_request_approval")[0]
         await change(pid)
-        event = {"event_id": "ev-9", "approval_key": ask["approval_key"], "decision": "approved"}
+        event = {"approval_id": "ap-1", "decision": "approved"}
         r2 = await deliver(pid, "req-e2-ok", "approval.decided", event)
         assert r2.served_by_version == "1.1.0"
         refunds = fake.named("payments_refund")
-        assert [x["amount"] for x in refunds] == ["412.00"]
+        assert [x["amount"] for x in refunds] == [41200]
     asyncio.run(main())
 
 

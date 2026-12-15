@@ -18,6 +18,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from week_2_harness import db, pipeline, releases
 from week_2_harness.refund_desk.app import handle_delivery
+from week_2_harness.webhooks import webhook_endpoint
 from week_2_harness.world import WorldClient
 from week_2_harness.auth import SignatureMiddleware
 from week_2_harness.models import (
@@ -49,7 +50,7 @@ def describe() -> DescribeResult:
     """Say who this harness is and which contract it speaks."""
     return DescribeResult(
         contract_version=CONTRACT_VERSION, name=NAME, version=VERSION,
-        repo_url="", harnesses=[], models=[],
+        repo_url=releases.repo_url() or "", harnesses=[], models=[],
     )
 
 
@@ -113,14 +114,23 @@ def order_status(order_id: str) -> OrderStatusResult:
     if row is None:
         return OrderStatusResult(state="failed", stage="unknown", note="unknown order_id")
     progress = db.get_order_progress(order_id)
+    release = progress["release"]
     return OrderStatusResult(state=row["state"], stage=row["state"],
                              note=progress["note"] or "received, waiting to start",
-                             release=progress["release"])
+                             release=release.get("version") if isinstance(release, dict) else release)
+
+
+def world_is_real(world: dict) -> bool:
+    """The guide: during Check contract world.mcp_url is synthetic; only call https worlds."""
+    return str(world.get("mcp_url", "")).startswith("https://")
 
 
 def open_world(world: dict) -> WorldClient:
     """World client with the APP token, for deliveries. Tests replace this with a fake world."""
     return WorldClient(world["mcp_url"], world["app_token"])
+
+
+SUMMARY_MAX = 2000   # the contract: summary <= 2,000 chars
 
 
 @mcp.tool()
@@ -148,12 +158,22 @@ async def deliver(
         status, summary = "rejected", f"unknown product_id {product_id!r}"
     elif snap is None:
         status, summary = "rejected", f"product {product_id!r} has no live version yet"
+    elif not world_is_real(order["payload"]["world"]):
+        status, summary = "handled", "world not reachable (synthetic contract-check world): no action"
     else:
-        async with open_world(order["payload"]["world"]) as world:
-            status, summary = await handle_delivery(kind, payload, virtual_now, world, snap.policy_for)
+        try:
+            async with open_world(order["payload"]["world"]) as world:
+                status, summary = await handle_delivery(kind, payload, virtual_now, world,
+                                                        snap.policy_for)
+        except Exception as exc:  # noqa: BLE001
+            # Not stored: a re-send of this request_id will try again (idempotency keys keep
+            # any money call that already went through from happening twice).
+            logging.getLogger(__name__).info("deliver %s failed: %s", request_id, type(exc).__name__)
+            return DeliverResult(request_id=request_id, status="rejected", served_by_version=served_by,
+                                 summary=f"world error ({type(exc).__name__}); nothing stored, safe to retry")
 
     result = DeliverResult(request_id=request_id, status=status,
-                           served_by_version=served_by, summary=summary)
+                           served_by_version=served_by, summary=summary[:SUMMARY_MAX])
     stored = db.save_delivery_once(request_id, result.model_dump())
     run_id = order["payload"].get("run_id", "") if order else ""
     releases.append_delivery_log(run_id, {
@@ -171,13 +191,42 @@ def transport_security() -> TransportSecuritySettings:
     return TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=origins)
 
 
+def signing_secret() -> str | None:
+    """The guide names it SIMHOURS_SIGNING_SECRET; the older name SIMHOURS_SECRET still works."""
+    return os.environ.get("SIMHOURS_SIGNING_SECRET") or os.environ.get("SIMHOURS_SECRET")
+
+
+async def health_endpoint(scope, receive, send) -> None:
+    """GET /health: our release's endpoints.health. No secrets, just 'up'."""
+    body = b'{"ok": true}'
+    await send({"type": "http.response.start", "status": 200,
+                "headers": [(b"content-type", b"application/json")]})
+    await send({"type": "http.response.body", "body": body})
+
+
 def build_app():
+    """Three doors on one server:
+    /mcp                 the Factory contract (signed with your whsec_ signing secret)
+    /webhooks/<product>  world -> app webhooks (signed with the run's world.webhook_secret)
+    /health              a plain 'up' for release.endpoints.health
+    """
     # json_response + stateless: each POST gets one plain JSON reply, easy to test with curl.
     inner = mcp.streamable_http_app(
         streamable_http_path="/mcp", json_response=True, stateless_http=True,
         transport_security=transport_security(),
     )
-    return SignatureMiddleware(inner, os.environ.get("SIMHOURS_SECRET"))
+    guarded = SignatureMiddleware(inner, signing_secret())
+
+    async def app(scope, receive, send):
+        if scope["type"] == "http":
+            path = scope.get("path", "")
+            if path == "/health":
+                return await health_endpoint(scope, receive, send)
+            if path.startswith("/webhooks/"):
+                return await webhook_endpoint(scope, receive, send)
+        return await guarded(scope, receive, send)
+
+    return app
 
 
 def main() -> None:
