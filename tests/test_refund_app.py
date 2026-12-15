@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from fake_world import MONEY_CALLS, FakeWorld
-from week_2_harness import db, server
+from week_2_harness import db, releases, server
 from week_2_harness.models import World
 
 NOW = "2026-12-14T09:00:00Z"
@@ -14,11 +14,13 @@ WORLD = World(mcp_url="http://world.test/mcp", factory_token="ft-secret", app_to
 
 
 @pytest.fixture
-def fake(tmp_path, monkeypatch):
-    monkeypatch.setenv("HARNESS_DB", str(tmp_path / "test.db"))
+def fake(monkeypatch):
     world = FakeWorld()
     monkeypatch.setattr(server, "open_world", lambda w: world)
-    db.save_order("ord-1", "halden-1", {"world": WORLD.model_dump()})
+    db.save_order("ord-1", "halden-1", {"world": WORLD.model_dump(), "run_id": "run-1"})
+    # Version 1.0.0 (policy v1) is live, as if the pipeline had already run.
+    releases.register_version("halden-1", "1.0.0", "v1", None, "ord-1", NOW)
+    asyncio.run(releases.switch_live("halden-1", "1.0.0", "2026-12-01T00:00:00Z"))
     return world
 
 

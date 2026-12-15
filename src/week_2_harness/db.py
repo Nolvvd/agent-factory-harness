@@ -46,6 +46,29 @@ def connect() -> sqlite3.Connection:
             state        TEXT NOT NULL DEFAULT 'pending',
             created_at   TEXT DEFAULT CURRENT_TIMESTAMP
         );
+        -- Every version we ever built for a product (1.0.0, 1.1.0, ...).
+        CREATE TABLE IF NOT EXISTS versions (
+            product_id         TEXT NOT NULL,
+            version            TEXT NOT NULL,
+            policy_name        TEXT NOT NULL,   -- which Policy this version runs (v1, v2-holiday)
+            state              TEXT NOT NULL,   -- starting | healthy | live | retired | failed
+            commit_sha         TEXT,
+            order_id           TEXT,
+            created_virtual    TEXT,
+            live_since_virtual TEXT,            -- virtual time it became live (NULL if never)
+            PRIMARY KEY (product_id, version)
+        );
+        -- Which version answers deliveries right now: one row per product.
+        CREATE TABLE IF NOT EXISTS live_pointer (
+            product_id TEXT PRIMARY KEY,
+            version    TEXT NOT NULL
+        );
+        -- Progress notes and release info shown by order_status.
+        CREATE TABLE IF NOT EXISTS order_progress (
+            order_id TEXT PRIMARY KEY,
+            note     TEXT,
+            release  TEXT
+        );
         -- approval.decided events already handled (so a repeat does nothing).
         CREATE TABLE IF NOT EXISTS processed_events (
             event_id   TEXT PRIMARY KEY,
@@ -151,3 +174,24 @@ def save_processed_event(event_id: str, result: dict) -> None:
     with connect() as conn:
         conn.execute("INSERT OR IGNORE INTO processed_events (event_id, result) VALUES (?, ?)",
                      (event_id, json.dumps(result)))
+
+
+# ---------- order progress ----------
+
+def set_order_state(order_id: str, state: str, note: str = "", release: dict | None = None) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE orders SET state = ? WHERE order_id = ?", (state, order_id))
+        conn.execute(
+            "INSERT INTO order_progress (order_id, note, release) VALUES (?, ?, ?) "
+            "ON CONFLICT(order_id) DO UPDATE SET note = excluded.note, "
+            "release = COALESCE(excluded.release, order_progress.release)",
+            (order_id, note, json.dumps(release) if release else None),
+        )
+
+
+def get_order_progress(order_id: str) -> dict:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM order_progress WHERE order_id = ?", (order_id,)).fetchone()
+    if not row:
+        return {"note": "", "release": None}
+    return {"note": row["note"] or "", "release": json.loads(row["release"]) if row["release"] else None}

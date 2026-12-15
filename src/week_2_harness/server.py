@@ -4,6 +4,7 @@ Run:  uv run python -m week_2_harness.server
 Then: POST JSON-RPC to http://127.0.0.1:8000/mcp
 """
 
+import asyncio
 import logging
 import os
 import re
@@ -15,9 +16,8 @@ from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer  # mcp 2.x: FastMCP was renamed MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from week_2_harness import db
+from week_2_harness import db, pipeline, releases
 from week_2_harness.refund_desk.app import handle_delivery
-from week_2_harness.refund_desk.policy import POLICY_V1
 from week_2_harness.world import WorldClient
 from week_2_harness.auth import SignatureMiddleware
 from week_2_harness.models import (
@@ -53,8 +53,25 @@ def describe() -> DescribeResult:
     )
 
 
+# Background tasks we started (kept so Python does not garbage-collect them mid-run).
+_tasks: set[asyncio.Task] = set()
+
+
+def start_pipeline(order_id: str) -> None:
+    """Run the order pipeline in the background; submit_order returns at once."""
+    task = asyncio.create_task(pipeline.run_order(order_id))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+async def wait_for_background() -> None:
+    """Tests use this to wait until every started pipeline has finished."""
+    while _tasks:
+        await asyncio.gather(*list(_tasks), return_exceptions=True)
+
+
 @mcp.tool()
-def submit_order(
+async def submit_order(
     order_id: str,
     run_id: str,
     kind: Literal["new_product", "change"],
@@ -65,9 +82,12 @@ def submit_order(
     product_id: str | None = None,
     model_gateway: dict | None = None,
 ) -> SubmitOrderResult:
-    """Accept an order fast (<10 s). Same order_id twice = one order."""
+    """Accept an order fast (<10 s), then build it in the background. Same order_id twice = one order."""
     if kind == "change" and not product_id:
         return SubmitOrderResult(accepted=False, product_id=None, message="kind=change needs product_id")
+    if kind == "change" and db.get_order(order_id) is None and releases.get_live_version(product_id) is None:
+        return SubmitOrderResult(accepted=False, product_id=product_id,
+                                 message="kind=change for a product that is not live")
 
     new_id = product_id if kind == "change" else make_product_id(client_name)
     order = {
@@ -77,6 +97,8 @@ def submit_order(
         "virtual_now": virtual_now, "model_gateway": model_gateway,
     }
     is_new, stored_product_id = db.save_order(order_id, new_id, order)
+    if is_new:
+        start_pipeline(order_id)  # a repeated order_id starts nothing: one order, one change
     return SubmitOrderResult(
         accepted=True,
         product_id=stored_product_id,  # on a repeat, the FIRST product_id, not a new one
@@ -86,21 +108,18 @@ def submit_order(
 
 @mcp.tool()
 def order_status(order_id: str) -> OrderStatusResult:
-    """Return where an order is in the pipeline."""
+    """Return where an order is in the pipeline (queued, building, testing, deploying, live, failed)."""
     row = db.get_order(order_id)
     if row is None:
         return OrderStatusResult(state="failed", stage="unknown", note="unknown order_id")
-    return OrderStatusResult(state=row["state"], stage="intake", note="received, waiting to start")
-
-
-# The product's live version and the policy it runs. One version for now;
-# a change order will add "1.1.0" with POLICY_V2.
-LIVE_VERSIONS = {"1.0.0": POLICY_V1}
-LIVE_VERSION = "1.0.0"
+    progress = db.get_order_progress(order_id)
+    return OrderStatusResult(state=row["state"], stage=row["state"],
+                             note=progress["note"] or "received, waiting to start",
+                             release=progress["release"])
 
 
 def open_world(world: dict) -> WorldClient:
-    """Make a world client for a stored order. Tests replace this with a fake world."""
+    """World client with the APP token, for deliveries. Tests replace this with a fake world."""
     return WorldClient(world["mcp_url"], world["app_token"])
 
 
@@ -113,25 +132,35 @@ async def deliver(
     payload: dict,
 ) -> DeliverResult:
     """Answer a delivery request. A repeated request_id gets the first stored answer back
-    and does nothing again (no second refund, no second reply)."""
+    (with its original served_by_version) and does nothing again."""
     seen = db.get_delivery(request_id)
     if seen is not None:
         return DeliverResult(**seen)
 
-    policy = LIVE_VERSIONS[LIVE_VERSION]
+    # Read the live version ONCE; this whole delivery uses it, even if a switch happens meanwhile.
+    snap = releases.snapshot(product_id)
+    served_by = snap.version if snap else "0.0.0"
+    order = db.latest_order_for_product(product_id)
+
     if kind.startswith("schedule."):
-        status, summary = await handle_delivery(kind, payload, virtual_now, None, policy)
+        status, summary = await handle_delivery(kind, payload, virtual_now, None, None)
+    elif order is None:
+        status, summary = "rejected", f"unknown product_id {product_id!r}"
+    elif snap is None:
+        status, summary = "rejected", f"product {product_id!r} has no live version yet"
     else:
-        order = db.latest_order_for_product(product_id)
-        if order is None:
-            status, summary = "rejected", f"unknown product_id {product_id!r}"
-        else:
-            async with open_world(order["payload"]["world"]) as world:
-                status, summary = await handle_delivery(kind, payload, virtual_now, world, policy)
+        async with open_world(order["payload"]["world"]) as world:
+            status, summary = await handle_delivery(kind, payload, virtual_now, world, snap.policy_for)
 
     result = DeliverResult(request_id=request_id, status=status,
-                           served_by_version=LIVE_VERSION, summary=summary)
-    return DeliverResult(**db.save_delivery_once(request_id, result.model_dump()))
+                           served_by_version=served_by, summary=summary)
+    stored = db.save_delivery_once(request_id, result.model_dump())
+    run_id = order["payload"].get("run_id", "") if order else ""
+    releases.append_delivery_log(run_id, {
+        "request_id": request_id, "product_id": product_id, "kind": kind,
+        "served_by_version": stored["served_by_version"], "status": stored["status"],
+        "virtual_now": virtual_now})
+    return DeliverResult(**stored)
 
 
 def transport_security() -> TransportSecuritySettings:

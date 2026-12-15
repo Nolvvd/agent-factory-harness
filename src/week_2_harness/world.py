@@ -210,3 +210,15 @@ class WorldClient:
     async def teamchat_post(self, channel: str, text: str, idempotency_key: str):
         return await self.call("teamchat_post", {"channel": channel, "text": text,
                                                  "idempotency_key": idempotency_key})
+
+    # ---------- factory (release) tools: called with the factory_token ----------
+
+    async def mark_build_complete(self, order_id: str, release: dict):
+        """Tell Sim Hours a new product is built and deployed (starts acceptance)."""
+        return await self.call("mark_build_complete", {"order_id": order_id, "release": release})
+
+    async def report_change_live(self, order_id: str, version: str, commit_sha: str | None = None,
+                                 endpoints: dict | None = None):
+        """Tell Sim Hours a change order's release is now serving traffic."""
+        return await self.call("report_change_live", {"order_id": order_id, "version": version,
+                                                      "commit_sha": commit_sha, "endpoints": endpoints})

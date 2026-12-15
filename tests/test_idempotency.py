@@ -8,9 +8,11 @@ WORLD = World(mcp_url="http://world.test/mcp", factory_token="ft-secret", app_to
 
 
 @pytest.fixture(autouse=True)
-def temp_db(tmp_path, monkeypatch):
-    # Each test gets its own throwaway database file.
-    monkeypatch.setenv("HARNESS_DB", str(tmp_path / "test.db"))
+def no_pipeline(monkeypatch):
+    # These tests are about the front door only: don't start the build pipeline.
+    # (conftest.py already gives each test its own throwaway database.)
+    from week_2_harness import server
+    monkeypatch.setattr(server, "start_pipeline", lambda order_id: None)
 
 
 def order(**overrides):
@@ -41,10 +43,12 @@ def test_repeat_returns_first_stored_result_unchanged():
 
 
 def test_same_order_id_twice_is_one_order_with_same_product_id():
+    import asyncio
+
     from week_2_harness.server import order_status, submit_order
 
-    a = submit_order(**order())
-    b = submit_order(**order())
+    a = asyncio.run(submit_order(**order()))
+    b = asyncio.run(submit_order(**order()))
     assert a.accepted and b.accepted
     assert a.product_id == b.product_id  # random suffix must NOT be regenerated
     assert a.product_id.startswith("acme-bakery-")
@@ -53,9 +57,11 @@ def test_same_order_id_twice_is_one_order_with_same_product_id():
 
 
 def test_change_without_product_id_is_rejected():
+    import asyncio
+
     from week_2_harness.server import submit_order
 
-    r = submit_order(**order(kind="change"))
+    r = asyncio.run(submit_order(**order(kind="change")))
     assert r.accepted is False
 
 

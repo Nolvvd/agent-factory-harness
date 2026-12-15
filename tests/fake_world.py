@@ -7,6 +7,8 @@ dicts, and writes down every call in self.calls, so a test can check
 
 from __future__ import annotations
 
+import asyncio
+
 ORDERS = {
     # E1: delivered Dec 1, paid 180.00 -> refund 172.00
     "HT-1001": {"order_number": "HT-1001", "email": "ana@example.com", "delivered_on": "2026-12-01",
@@ -39,6 +41,8 @@ class FakeWorld:
         self.tickets = {k: dict(v) for k, v in TICKETS.items()}
         self.returns_90d = returns_90d or {}
         self.calls: list[tuple[str, dict]] = []
+        # ticket_id -> Event: helpdesk_get_ticket waits on it (to pause a delivery mid-way).
+        self.pause: dict[str, asyncio.Event] = {}
 
     async def __aenter__(self):
         return self
@@ -64,6 +68,8 @@ class FakeWorld:
     # helpdesk
     async def helpdesk_get_ticket(self, ticket_id):
         self._rec("helpdesk_get_ticket", ticket_id=ticket_id)
+        if ticket_id in self.pause:
+            await self.pause[ticket_id].wait()
         return self.tickets[ticket_id]
 
     async def helpdesk_reply(self, ticket_id, text, idempotency_key):
@@ -114,3 +120,12 @@ class FakeWorld:
 
     async def teamchat_post(self, channel, text, idempotency_key):
         self._rec("teamchat_post", channel=channel, text=text, idempotency_key=idempotency_key)
+
+    # factory (release) tools
+    async def mark_build_complete(self, order_id, release):
+        self._rec("mark_build_complete", order_id=order_id, release=release)
+        return {"ok": True}
+
+    async def report_change_live(self, order_id, version, commit_sha=None, endpoints=None):
+        self._rec("report_change_live", order_id=order_id, version=version, commit_sha=commit_sha)
+        return {"ok": True}

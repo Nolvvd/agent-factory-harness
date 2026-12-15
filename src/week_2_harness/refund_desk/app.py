@@ -20,7 +20,7 @@ import hashlib
 import re
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Callable, Union
 
 from week_2_harness import db
 
@@ -126,21 +126,31 @@ def _reply_text(body: str, rules: list[str]) -> str:
 
 # ---------- the entry point ----------
 
-async def handle_delivery(kind: str, payload: dict, virtual_now: str, world, policy: Policy
+# Either one Policy, or a function "ticket opened at -> Policy" (from the release snapshot).
+PolicyChoice = Union[Policy, Callable[[str], Policy]]
+
+
+async def handle_delivery(kind: str, payload: dict, virtual_now: str, world, policy: PolicyChoice
                           ) -> tuple[str, str]:
     """One delivery from Sim Hours -> (status, summary). status: handled | deferred | rejected."""
     if kind.startswith("schedule."):
         return "handled", f"{kind}: nothing to do"
     if kind == "ticket.created":
-        return await _ticket_created(payload, to_date(virtual_now), world, policy)
+        return await _ticket_created(payload, virtual_now, world, policy)
     if kind == "approval.decided":
         return await _approval_decided(payload, world)
     return "rejected", f"unknown kind {kind!r}"
 
 
-async def _ticket_created(payload: dict, now: date, world, policy: Policy) -> tuple[str, str]:
+async def _ticket_created(payload: dict, virtual_now: str, world, policy: PolicyChoice
+                          ) -> tuple[str, str]:
+    now = to_date(virtual_now)
     ticket_id = str(payload.get("ticket_id") or payload.get("id"))
     ticket = await world.helpdesk_get_ticket(ticket_id)
+    if not isinstance(policy, Policy):
+        # The policy in force when the ticket was opened (no open time -> the delivery's time).
+        opened = ticket.get("created_at") or ticket.get("opened_at") or virtual_now
+        policy = policy(opened)
     text = f"{ticket.get('subject', '')}\n{ticket.get('body', '')}"
     sender = ticket.get("customer_email") or ticket.get("email")
 
@@ -167,7 +177,8 @@ async def _ticket_created(payload: dict, now: date, world, policy: Policy) -> tu
     key = lambda action: idem_key(ticket_id, lines, action)  # noqa: E731
 
     # ---- needs approval: ask first, move money later ----
-    if d.needs_approval:
+    # Only for money moving now. An exchange-or-credit OFFER moves no money yet.
+    if d.needs_approval and d.action in ("refund", "credit"):
         approval_key = key("approval")
         summary = (f"Ticket {ticket_id}, order {order.order_number}: {d.action} ${d.amount} "
                    f"(rules {', '.join(d.rules_cited)}). Over the ${policy.approval_limit} limit.")
