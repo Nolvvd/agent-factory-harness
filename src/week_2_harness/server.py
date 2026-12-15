@@ -130,7 +130,28 @@ def open_world(world: dict) -> WorldClient:
     return WorldClient(world["mcp_url"], world["app_token"])
 
 
-SUMMARY_MAX = 2000   # the contract: summary <= 2,000 chars
+SUMMARY_MAX = 2000
+
+
+async def _hand_to_person(world: dict, kind: str, payload: dict, exc: Exception):
+    """A ticket our code could not process (a bug, an unexpected shape) is never left alone and
+    never gets money: it goes to Rosa's team with an internal note. Transient world errors are
+    NOT handled here (they return 'rejected' unstored, so Sim Hours' retry can finish the job)."""
+    from week_2_harness.world import WorldError, _error_is_transient, _is_transient
+    ticket_id = (payload or {}).get("ticket_id")
+    if kind != "ticket.created" or not ticket_id or _is_transient(exc) or (
+            isinstance(exc, WorldError) and _error_is_transient(str(exc))):
+        return None
+    key = f"fallback:{ticket_id}"
+    try:
+        async with open_world(world) as w:
+            await w.helpdesk_note(ticket_id, "Automated desk could not process this ticket "
+                                  f"({type(exc).__name__}); handing to a person. No money was moved.",
+                                  key + ":note")
+            await w.helpdesk_set_status(ticket_id, "with_person", key + ":status")
+    except Exception:  # noqa: BLE001
+        return None
+    return "handled", f"could not process ticket ({type(exc).__name__}); handed to a person, no money moved"   # the contract: summary <= 2,000 chars
 
 
 @mcp.tool()
@@ -168,7 +189,14 @@ async def deliver(
         except Exception as exc:  # noqa: BLE001
             # Not stored: a re-send of this request_id will try again (idempotency keys keep
             # any money call that already went through from happening twice).
-            logging.getLogger(__name__).info("deliver %s failed: %s", request_id, type(exc).__name__)
+            logging.getLogger(__name__).exception("deliver %s failed: %s", request_id, type(exc).__name__)
+            fallback = await _hand_to_person(order["payload"]["world"], kind, payload, exc)
+            if fallback:
+                status, summary = fallback
+                result = DeliverResult(request_id=request_id, status=status,
+                                       served_by_version=served_by, summary=summary[:SUMMARY_MAX])
+                stored = db.save_delivery_once(request_id, result.model_dump())
+                return DeliverResult(**stored)
             return DeliverResult(request_id=request_id, status="rejected", served_by_version=served_by,
                                  summary=f"world error ({type(exc).__name__}); nothing stored, safe to retry")
 

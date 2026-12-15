@@ -124,7 +124,7 @@ def _text(x) -> str:
     if isinstance(x, str):
         return x
     if isinstance(x, dict):
-        for k in ("text", "body", "content", "answer", "markdown"):
+        for k in ("text", "reply", "body", "content", "answer", "markdown"):
             if isinstance(x.get(k), str):
                 return x[k]
     return json.dumps(x, default=str)
@@ -148,7 +148,7 @@ async def discover(world, run_id: str) -> str:
     try:
         v = await world.view()
         (folder / "view.json").write_text(json.dumps(v, indent=2, default=str), encoding="utf-8")
-        for p in (v.get("people") or []) if isinstance(v, dict) else []:
+        for p in (v.get("people") or v.get("personas") or []) if isinstance(v, dict) else []:
             pid = str(p.get("id") or "")
             first = str(p.get("display_name") or pid).split()[0].lower()
             first = first.replace("á", "a").replace("ó", "o")

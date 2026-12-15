@@ -185,3 +185,13 @@ def test_synthetic_world_makes_no_world_calls(monkeypatch):
     r = asyncio.run(server.deliver(product_id=pid, request_id="r-syn", kind="ticket.created",
                                    virtual_now=NOW, payload={"ticket_id": "T-1", "order_id": ""}))
     assert r.status == "handled" and "synthetic" in r.summary
+
+
+def test_unexpected_error_hands_ticket_to_a_person(fake, monkeypatch):
+    async def boom(*a, **k):
+        raise ValueError("unexpected shape")
+    monkeypatch.setattr(fake, "payments_get_order", boom)
+    r = deliver("r-bad", "ticket.created", {"ticket_id": "T-E1", "order_id": "HT-1001"})
+    assert r.status == "handled" and "handed to a person" in r.summary
+    assert fake.named("helpdesk_set_status")[-1]["status"] == "with_person"
+    assert not fake.named("payments_refund")

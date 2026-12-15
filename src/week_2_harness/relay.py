@@ -36,7 +36,6 @@ from typing import Any
 from week_2_harness import db, server
 from week_2_harness.models import World
 from week_2_harness.webhooks import handle_event
-from week_2_harness.world import WorldClient
 
 log = logging.getLogger("relay")
 
@@ -51,6 +50,9 @@ TOOLS = {"describe": server.describe, "submit_order": server.submit_order,
 # message_ids we are handling or have answered (re-offers after 30 s keep the same id)
 _seen: set[str] = set()
 _tasks: set[asyncio.Task] = set()
+# replies that failed because the connection dropped: sent again on the next connection
+_unsent: dict[str, dict] = {}
+_stop = asyncio.Event()      # set to stop run() (tests); Ctrl+C also stops it
 
 
 # ---------- reading an item (the guide names the fields only loosely, so look in a few places) ----------
@@ -151,14 +153,25 @@ async def process(relay, item: dict) -> None:
     if isinstance(sent, (int, float)):
         log.info("relay %s %s answered in %.1f s", _find(item, "kind"), message_id,
                  time.time() - sent / 1000)
-    reply = await relay.call("endpoint_reply", args)
+    try:
+        reply = await relay.call("endpoint_reply", args)
+    except Exception:
+        _unsent[message_id] = args          # keep the answer; resend after reconnecting
+        raise
     status = reply.get("status") if isinstance(reply, dict) else reply
     if status not in ("accepted", "duplicate"):
         log.info("relay reply for %s: %s", message_id, status)
 
 
+async def _process_safely(relay, item: dict) -> None:
+    try:
+        await process(relay, item)
+    except Exception as exc:  # noqa: BLE001 - connection dropped mid-item
+        log.info("relay reply not sent yet (%s); will resend after reconnecting", type(exc).__name__)
+
+
 def _start(relay, item: dict) -> None:
-    task = asyncio.create_task(process(relay, item))
+    task = asyncio.create_task(_process_safely(relay, item))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
 
@@ -172,24 +185,132 @@ async def poll(relay, stop: asyncio.Event | None = None) -> None:
             _start(relay, item)
 
 
+class RelayError(RuntimeError):
+    pass
+
+
+class RelayClient:
+    """Plain JSON-RPC over streamable HTTP for the relay (no MCP SDK task groups: they
+    crashed on reconnect). initialize -> keep Mcp-Session-Id -> notifications/initialized
+    -> tools/call. 60 s timeout (> wait_s 20). Any error is raised to run(), which reconnects."""
+
+    def __init__(self, url: str, key: str):
+        self.url = url
+        self._key = key                   # never logged
+        self._http = None
+        self._session_id: str | None = None
+        self._next_id = 0
+        self.tool_names: set[str] = set()
+
+    def __repr__(self) -> str:
+        return f"RelayClient(url={self.url!r})"
+
+    async def _rpc(self, method: str, params: dict | None = None, notify: bool = False):
+        headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json",
+                   "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"}
+        if self._session_id:
+            headers["Mcp-Session-Id"] = self._session_id
+        body = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            body["params"] = params
+        if not notify:
+            self._next_id += 1
+            body["id"] = self._next_id
+        r = await self._http.post(self.url, json=body, headers=headers)
+        if r.status_code >= 400:
+            raise RelayError(f"HTTP {r.status_code} on {method}")
+        if r.headers.get("mcp-session-id"):
+            self._session_id = r.headers["mcp-session-id"]
+        if notify:
+            return None
+        msg = _parse_rpc_body(r.text, r.headers.get("content-type", ""), body["id"])
+        if "error" in msg:
+            raise RelayError(f"{method}: {str(msg['error'])[:200]}")
+        return msg.get("result")
+
+    async def __aenter__(self):
+        import httpx2
+        self._http = httpx2.AsyncClient(timeout=60.0)
+        try:
+            await self._rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                           "clientInfo": {"name": "nole-harness-relay", "version": "0.1.0"}})
+            await self._rpc("notifications/initialized", notify=True)
+            listed = await self._rpc("tools/list", {})
+            self.tool_names = {t.get("name") for t in (listed or {}).get("tools", [])}
+        except BaseException:
+            await self._http.aclose()
+            raise
+        return self
+
+    async def __aexit__(self, *exc):
+        with contextlib.suppress(Exception):
+            await self._http.aclose()
+
+    async def call(self, tool: str, args: dict | None = None):
+        result = await self._rpc("tools/call", {"name": tool, "arguments": args or {}})
+        result = result or {}
+        if result.get("isError"):
+            texts = " ".join(c.get("text", "") for c in result.get("content") or [])
+            raise RelayError(f"{tool} error: {texts[:200]}")
+        sc = result.get("structuredContent")
+        if sc is not None:
+            return sc["result"] if isinstance(sc, dict) and set(sc) == {"result"} else sc
+        text = "".join(c.get("text", "") for c in result.get("content") or [])
+        try:
+            return json.loads(text)
+        except ValueError:
+            return text
+
+
+def _parse_rpc_body(text: str, content_type: str, want_id) -> dict:
+    """A JSON body, or an SSE stream ("data: {...}" lines): return the message with our id."""
+    if "text/event-stream" in content_type:
+        for line in text.splitlines():
+            if line.startswith("data:"):
+                with contextlib.suppress(ValueError):
+                    msg = json.loads(line[5:].strip())
+                    if isinstance(msg, dict) and msg.get("id") == want_id:
+                        return msg
+        raise RelayError("no answer in the event stream")
+    return json.loads(text)
+
+
+async def _session(relay_url: str, key: str) -> None:
+    """One connection's life, all in ONE task: connect, re-send kept replies, then poll the
+    inbox one call at a time (each item is handled in its own task) until something breaks."""
+    async with RelayClient(relay_url, key) as relay:
+        log.info("relay connected (%d tools)", len(relay.tool_names))
+        for mid, args in list(_unsent.items()):
+            await relay.call("endpoint_reply", args)
+            _unsent.pop(mid, None)
+            log.info("relay re-sent reply for %s", mid)
+        await poll(relay, _stop)
+
+
 async def run(relay_url: str, key: str) -> None:
+    """Never exits on a network error, a 502 or a stray cancel from the MCP library:
+    it logs one line, waits (1-30 s) and connects again. Ctrl+C twice stops it."""
     os.environ["HARNESS_TRANSPORT"] = "relay"
     attempt = 0
-    while True:
+    while not _stop.is_set():
+        started = time.monotonic()
         try:
-            async with WorldClient(relay_url, key) as relay:
-                log.info("relay connected (%d tools)", len(relay.tool_names))
-                attempt = 0
-                await asyncio.gather(*(poll(relay) for _ in range(POLLERS)))
-        except asyncio.CancelledError:
+            await _session(relay_url, key)
+        except (KeyboardInterrupt, SystemExit):
             raise
-        except Exception as exc:  # noqa: BLE001
+        except BaseException as exc:  # noqa: BLE001 - includes CancelledError from the SDK's cancel scopes
+            task = asyncio.current_task()
+            if task is not None:
+                while task.cancelling():                # clear the SDK's stray cancel so we can go on
+                    task.uncancel()
+            if isinstance(exc, BaseExceptionGroup):
+                exc = exc.exceptions[0]
+            if time.monotonic() - started > 60:
+                attempt = 0                             # it had been working: retry fast
             wait = RECONNECT_S[min(attempt, len(RECONNECT_S) - 1)]
             attempt += 1
-            log.warning("relay connection lost (%s); reconnecting in %s s", type(exc).__name__, wait)
-            # let in-flight items finish; their replies need the old connection, so give them a moment
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(asyncio.gather(*list(_tasks), return_exceptions=True), 5)
+            log.warning("relay connection lost (%s: %s); reconnecting in %s s",
+                        type(exc).__name__, str(exc)[:120], wait)
             await asyncio.sleep(wait)
 
 
@@ -198,8 +319,12 @@ def main() -> None:
     if not key:
         raise SystemExit("SIMHOURS_RELAY_KEY is not set in .env (register an endpoint with Transport = Relay)")
     url = os.environ.get("SIMHOURS_RELAY_URL", DEFAULT_RELAY_URL)
+    logging.getLogger("httpx2").setLevel(logging.WARNING)   # one line per 20 s poll is noise
     log.info("relay front door starting: %s", url)
-    asyncio.run(run(url, key))
+    try:
+        asyncio.run(run(url, key))
+    except KeyboardInterrupt:
+        log.info("relay stopped")
 
 
 if __name__ == "__main__":

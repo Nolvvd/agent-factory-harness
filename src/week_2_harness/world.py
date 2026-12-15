@@ -82,13 +82,39 @@ def _result_data(result: Any) -> Any:
     if getattr(result, "structured_content", None) is not None:
         sc = result.structured_content
         # Servers often wrap a non-object return as {"result": ...}.
-        return sc["result"] if isinstance(sc, dict) and set(sc) == {"result"} else sc
-    texts = [getattr(c, "text", "") for c in (result.content or [])]
-    joined = "".join(texts)
+        data = sc["result"] if isinstance(sc, dict) and set(sc) == {"result"} else sc
+    else:
+        joined = "".join(getattr(c, "text", "") for c in (result.content or []))
+        try:
+            data = json.loads(joined)
+        except (ValueError, TypeError):
+            data = joined
+    return unwrap(data)
+
+
+def unwrap(data: Any) -> Any:
+    """The Sim Hours world wraps every answer: {"ok": true, "data": {...}, "error": null}.
+    (Seen in run 2: every delivery failed because we read the wrapper, not the order.)"""
+    if isinstance(data, dict) and "ok" in data and ("data" in data or "error" in data):
+        if data.get("ok") is False or data.get("error"):
+            raise WorldError(json.dumps(data.get("error"), default=str)[:300])
+        return data.get("data")
+    return data
+
+
+def _capture(tool: str, args: dict, data: Any) -> None:
+    """Keep each world answer (args + result, never tokens) in data/discovery/calls.jsonl,
+    so the real shapes can be replayed in tests. Best effort: never breaks a call."""
     try:
-        return json.loads(joined)
-    except (ValueError, TypeError):
-        return joined
+        from pathlib import Path
+        from week_2_harness import db
+        folder = Path(db.db_path()).parent / "discovery"
+        folder.mkdir(parents=True, exist_ok=True)
+        line = json.dumps({"tool": tool, "args": args, "result": data}, default=str)[:20000]
+        with open(folder / "calls.jsonl", "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 class WorldClient:
@@ -169,6 +195,7 @@ class WorldClient:
         for attempt in range(retries + 1):
             try:
                 data = await self._raw_call(name, args)
+                _capture(name, args, data)
                 log.info("world call %s ok", name)
                 return data
             except WorldError as exc:
@@ -215,7 +242,7 @@ class WorldClient:
         return await self.call("policy_list")
 
     async def policy_read(self, page: str) -> Any:
-        return await self.call("policy_read", {"page": page})
+        return await self.call("policy_read", {"page_id": page})
 
     # ---------- helpdesk ----------
 
@@ -245,7 +272,7 @@ class WorldClient:
         return await self.call("payments_get_order", {"order_id": order_id})
 
     async def payments_find_orders(self, customer: str) -> Any:
-        return await self.call("payments_find_orders", {"customer": customer})
+        return await self.call("payments_find_orders", {"query": customer})   # real schema: query
 
     async def payments_refund(self, order_id: str, line_id: str, amount: int, idempotency_key: str,
                               reason: str = ""):
@@ -254,11 +281,28 @@ class WorldClient:
             "order_id": order_id, "line_id": line_id, "amount": int(amount), "reason": reason,
             "idempotency_key": idempotency_key})
 
+    async def _order_facts(self, order_id: str) -> tuple[str | None, str | None]:
+        """(customer, first line_id) of an order: the real schemas require both on some calls."""
+        try:
+            o = await self.payments_get_order(order_id)
+        except Exception:  # noqa: BLE001
+            return None, None
+        o = o.get("order", o) if isinstance(o, dict) else {}
+        customer = o.get("customer") or o.get("customer_id") or o.get("email") or o.get("customer_email")
+        if isinstance(customer, dict):
+            customer = customer.get("id") or customer.get("email")
+        lines = o.get("lines") or []
+        first = (lines[0].get("line_id") or lines[0].get("id")) if lines and isinstance(lines[0], dict) else None
+        return customer, first
+
     async def payments_credit(self, order_id: str, amount: int, idempotency_key: str,
-                              reason: str = "", line_id: str | None = None):
+                              reason: str = "", line_id: str | None = None, customer: str | None = None):
+        if not customer or not line_id:
+            c, first = await self._order_facts(order_id)
+            customer, line_id = customer or c, line_id or first
         return await self.call("payments_credit", {
-            "order_id": order_id, "line_id": line_id, "amount": int(amount), "reason": reason,
-            "idempotency_key": idempotency_key})
+            "order_id": order_id, "line_id": line_id, "customer": customer, "amount": int(amount),
+            "reason": reason or "store credit per returns policy", "idempotency_key": idempotency_key})
 
     async def payments_exchange(self, order_id: str, line_id: str, idempotency_key: str):
         return await self.call("payments_exchange", {
@@ -271,6 +315,8 @@ class WorldClient:
 
     async def payments_label(self, order_id: str, free: bool, idempotency_key: str,
                              line_id: str | None = None):
+        if not line_id:
+            line_id = (await self._order_facts(order_id))[1]
         return await self.call("payments_label", {
             "order_id": order_id, "line_id": line_id, "free": free, "idempotency_key": idempotency_key})
 
@@ -281,7 +327,7 @@ class WorldClient:
         """Returns the approval (with its approval_id); decided ~20 virtual minutes later."""
         return await self.call("teamchat_request_approval", {
             "channel": channel.lstrip("#"), "amount": int(amount), "subject": subject,
-            "idempotency_key": idempotency_key})
+            "reason": subject, "idempotency_key": idempotency_key})
 
     async def teamchat_get_approval(self, approval_id: str):
         return await self.call("teamchat_get_approval", {"approval_id": approval_id})

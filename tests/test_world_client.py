@@ -52,3 +52,13 @@ def test_world_errors_are_not_retried():
 
 def test_token_not_in_repr():
     assert "secret-token" not in repr(WorldClient("http://w/mcp", "secret-token"))
+
+
+def test_world_envelope_is_unwrapped():
+    # Run 2: the world answers {"ok": true, "data": {...}, "error": null}; we must read data.
+    from week_2_harness.world import WorldError, unwrap
+    assert unwrap({"ok": True, "data": {"order_id": "HT-1"}, "error": None}) == {"order_id": "HT-1"}
+    assert unwrap({"order_id": "HT-1"}) == {"order_id": "HT-1"}
+    import pytest
+    with pytest.raises(WorldError):
+        unwrap({"ok": False, "data": None, "error": {"code": "out_of_stock"}})

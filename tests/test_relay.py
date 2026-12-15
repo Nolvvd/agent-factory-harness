@@ -118,3 +118,61 @@ def test_real_world_shape_is_accepted(world):
                            client_name="Halden Trail", request_text="desk", world=w,
                            virtual_now="2026-12-13T23:00:00Z")])
     assert fake.replies[0]["output"]["accepted"] is True
+
+
+def test_502_then_reconnect_keeps_running_and_resends_reply(monkeypatch):
+    """First connection: the reply fails (502) and the inbox breaks. run() must reconnect
+    (not exit) and resend the stored reply on the next connection."""
+    connections = []
+
+    class Flaky(FakeRelay):
+        def __init__(self, n):
+            super().__init__([{"message_id": "m1", "kind": "health"}] if n == 0 else [])
+            self.n = n
+            self.tool_names = {"endpoint_inbox_next"}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            raise RuntimeError("Attempted to exit cancel scope in a different task")   # the SDK bug
+
+        async def call(self, tool, args=None):
+            if self.n == 0 and tool == "endpoint_reply":
+                raise RuntimeError("502 Bad Gateway")
+            if self.n == 0 and tool == "endpoint_inbox_next" and not self.items:
+                await asyncio.sleep(0.05)
+                raise RuntimeError("502 Bad Gateway")
+            if self.n >= 1 and tool == "endpoint_inbox_next":
+                await asyncio.sleep(0.01)
+                if self.replies:
+                    raise asyncio.CancelledError()                  # SDK-style stray cancel
+            return await super().call(tool, args)
+
+    def make(url, key):
+        c = Flaky(len(connections))
+        connections.append(c)
+        return c
+
+    monkeypatch.setattr(relay, "RelayClient", make)
+    monkeypatch.setattr(relay, "RECONNECT_S", (0,))
+    relay._seen.clear()
+    relay._unsent.clear()
+    relay._stop.clear()
+
+    async def main():
+        task = asyncio.create_task(relay.run("https://x", "k"))
+        while len(connections) < 3:
+            await asyncio.sleep(0.01)
+        relay._stop.set()
+        await asyncio.wait_for(task, 5)
+    asyncio.run(main())
+    assert connections[1].replies and connections[1].replies[0]["message_id"] == "m1"
+    assert not relay._unsent
+
+
+def test_plain_http_client_parses_json_and_sse():
+    from week_2_harness.relay import _parse_rpc_body
+    assert _parse_rpc_body('{"jsonrpc":"2.0","id":3,"result":{"a":1}}', "application/json", 3)["result"] == {"a": 1}
+    sse = 'event: message\ndata: {"jsonrpc":"2.0","id":7,"result":{"item":null}}\n\n'
+    assert _parse_rpc_body(sse, "text/event-stream", 7)["result"] == {"item": None}
