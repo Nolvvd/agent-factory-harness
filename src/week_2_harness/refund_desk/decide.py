@@ -217,7 +217,9 @@ def decide(
 
     if days <= window:
         _cite(rules, "R1", "R5")
-        amount = money(min(value - policy.label_fee, cap))       # R6
+        # R6 caps the item amount first, then R5's $8 label fee comes off (never below 0),
+        # so the fee does not vanish when the cap bites (TK-119: min(150,100) - 8 = 92).
+        amount = money(max(min(value, cap) - policy.label_fee, Decimal("0")))
         action = "refund"
         if facts.is_gift_recipient:
             action = "credit"
@@ -230,7 +232,7 @@ def decide(
         _cite(rules, "R2", "R5")
         # R6 caps the base; the V2 holiday bonus is added on top (the brief's
         # expected 167.20 on a 160.00 item only works this way - flagged).
-        amount = money(min(value - policy.label_fee, cap))
+        amount = money(max(min(value, cap) - policy.label_fee, Decimal("0")))
         amount = money(amount * (1 + policy.late_credit_bonus))
         d = _money_decision("exchange_or_credit_offer", amount, Decimal("0.00"),
                             False, policy, rules)

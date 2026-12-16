@@ -29,3 +29,4 @@ These feed CLAIMS.md later.
 - Late-return credit above the approval limit (e.g. TK-121, $167.20 under V2) is only OFFERED (credit or exchange, waiting on the customer); approval is requested when a credit is actually issued. Matches the brief's E3-after-change example.
 - Damaged on arrival is treated like a defect (brief E4): replacement first with a free label; if declined or out of stock, item + original shipping refunded, no $8 fee.
 - Return days are counted from delivery (day 0) to the day the ticket was OPENED, in US Eastern time.
+- R6 with the label fee (TK-119: paid $150, $50 already refunded): we compute $150 - $8 = $142, then cap at the $100 still on the line, giving $100. One reviewer argued for $92 (fee taken after the cap). Changed to $92: R6 caps the item amount first, then the label fee is deducted, so the fee never disappears (judgment call; one line in decide.py to revert).
