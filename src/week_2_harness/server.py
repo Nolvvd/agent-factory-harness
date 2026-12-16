@@ -133,7 +133,7 @@ def open_world(world: dict) -> WorldClient:
 
 
 SUMMARY_MAX = 2000
-DELIVER_BUDGET_S = 30   # the contract's deliver deadline is 60 s; leave room for the relay round trip
+DELIVER_BUDGET_S = 15   # answer "deferred" well inside the deadline (60 s, counted from when Sim Hours SENT the item); the work goes on in the background
 
 
 async def _hand_to_person(world: dict, kind: str, payload: dict, exc: Exception):
