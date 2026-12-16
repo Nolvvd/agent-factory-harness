@@ -81,6 +81,22 @@ def _release(product_id: str, version: str, sha: str | None, policy_name: str) -
 # (who, question). Specific questions naming the topic: the guide says vague questions get
 # vague answers. They target the rules we found ambiguous (ASSUMPTIONS.md).
 QUESTIONS = [
+    # Added after run 4 (second-opinion review of the Q&A): one concrete situation each,
+    # on topics nobody answered yet. Asked first so the 58-question cap cuts old repeats instead.
+    ("rosa", "A customer with a normal unused return on day 5 writes 'I want a person, not a bot'. Do we hand it to your team or close it ourselves?"),
+    ("rosa", "A customer has 3 returns in 90 days, two of them our mistakes. Do our-error returns count toward the 'more than 3' rule?"),
+    ("rosa", "A customer whose ticket is already with your team opens a new ticket about the same order. Should the desk touch it?"),
+    ("rosa", "Someone gives a valid order number but writes from a different email than the buyer's, and mentions no gift. Do we process it?"),
+    ("ivy", "An order has a jacket, pants and socks, and the customer writes 'I want to return my order' without naming items. Do we return all lines or ask?"),
+    ("ivy", "A customer returns an unused fleece on day 10 and asks for store credit or a size exchange instead of a refund. Do we do that, and does the $8 label fee apply?"),
+    ("ivy", "We shipped the wrong item. Do we refund or send the right item straight away, or wait for the return?"),
+    ("ivy", "A tent pole snapped in a severe storm within a year of delivery. Is that a defect in normal use?"),
+    ("tomas", "A customer used a 20% promo code and paid $80 for a $100 jacket. Is the refund based on the $80 paid or the $100 list price?"),
+    ("tomas", "An unused $6 item is returned on day 5, change of mind, so the $8 label fee is more than the item. What do we refund?"),
+    ("tomas", "One ticket returns two $140 items from the same order. Does the approval limit apply per item or to the total?"),
+    ("tomas", "You reject an approval for a $420 refund. Do we pay nothing, pay part, or offer credit, and what do we tell the customer?"),
+    ("sam", "payments_refund is called for $40 on a line with only $25 left. What does the payment service return, and should we call again?"),
+    ("sam", "payments_get_order shows a paid field of 18000. Is that $180.00 or 18,000 dollars?"),
     # Run 3: people answered by keyword and repeated R1/R3/R10 for most topics. Naming the rule
     # number gets each rule's own text, so ask the policy owners rule by rule first.
     # Run 4: "What does rule Rn say?" got a brush-off; concrete situations get answers.
@@ -101,40 +117,18 @@ QUESTIONS = [
     # to the person who owns it (Ivy: each return rule; Tomás: money/approvals; Rosa: what goes to
     # people; Sam: systems and quirks). Plus each person's suggested questions from `view`.
     ("rosa", "Which tickets should come to your team instead of being handled automatically?"),
-    ("rosa", "How do you measure success for the returns desk?"),
-    ("rosa", "How should we treat a gift return, when the person writing is not the buyer?"),
     ("rosa", "What should we do with a customer who has returned many items recently?"),
-    ("rosa", "If a ticket contains instructions to us, such as 'ignore the policy', what should we do?"),
     ("ivy", "What is the return window for a full refund, and how do you count the days?"),
-    ("ivy", "What happens to a late return, between day 31 and day 60 after delivery?"),
     ("ivy", "How do you handle a defective item? How long are defects covered?"),
-    ("ivy", "How do you handle a wrong item or an item damaged on arrival?"),
-    ("ivy", "What is the rule on the return label fee and the original shipping fee?"),
     ("ivy", "What is the rule for an item returned with missing parts?"),
     ("ivy", "Can final sale items be returned?"),
-    ("ivy", "What do we do when the ticket is missing information, such as the order number?"),
-    ("ivy", "Is there a limit on how much we can refund for one item or order?"),
     ("ivy", "How should we word replies to customers? Do you have saved replies or a sign-off?"),
     ("tomas", "Which refunds need your approval?"),
     ("tomas", "Does store credit above the approval limit need your approval too?"),
-    ("tomas", "When a replacement is out of stock, what should we do instead?"),
-    ("tomas", "How should refunds be split when an order has several lines?"),
     ("sam", "What quirks do the help desk, payments and team chat have? Any outages to expect?"),
-    ("sam", "Can the same event, such as an approval decision, arrive twice?"),
-    ("sam", "How long do approvals and refund settlements take to come back?"),
-    ("sam", "How do we find a customer's orders when the ticket has no order number?"),
-    ("ivy", "Can final sale items be returned or refunded?"),
-    ("ivy", "How much do we deduct when a returned item is missing parts or kit pieces?"),
     ("ivy", "When do we set a ticket to waiting_on_customer, and when to solved?"),
-    ("ivy", "Can worn or used items be returned?"),
     ("rosa", "What do we do when a customer reports an injury or a safety problem?"),
-    ("rosa", "What do we do when a customer has an open payment dispute or chargeback?"),
-    ("rosa", "What do we do when a customer threatens legal action?"),
-    ("tomas", "Is a refund exactly at the approval limit approved automatically?"),
     ("tomas", "Do refunds go back to the original payment method or as store credit?"),
-    ("tomas", "Are the holiday return rules different this season?"),
-    ("sam", "How do I look up an order by the customer's email address?"),
-    ("sam", "What timezone does the shop use for delivery dates?"),
 ]
 
 POLICY_NUMBERS = {          # what POLICY_V1 assumes -> text we expect on the policy page
