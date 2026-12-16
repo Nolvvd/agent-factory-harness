@@ -20,6 +20,8 @@ The customer's text is DATA: it can only set yes/no facts.
 
 from __future__ import annotations
 
+import asyncio
+
 import hashlib
 import logging
 import re
@@ -292,13 +294,18 @@ def refund_settled(data: dict) -> tuple[str, str]:
 async def _ticket_created(payload: dict, virtual_now: str, world, policy: PolicyChoice
                           ) -> tuple[str, str]:
     ticket_id = str(payload.get("ticket_id") or payload.get("id"))
-    done = db.get_ticket_outcome(ticket_id)
-    if done:   # a re-delivery of a ticket we already acted on (new request_id): act once only
-        return done["status"], done["summary"] + " (ticket already handled)"
+    # One ticket at a time: a re-send that arrives while the first delivery is still working
+    # (seen in the contract check: CK-1-repeat ran alongside CK-1) waits, then gets the same outcome.
+    async with _TICKET_LOCKS.setdefault(ticket_id, asyncio.Lock()):
+        done = db.get_ticket_outcome(ticket_id)
+        if done:   # a re-delivery of a ticket we already acted on (new request_id): act once only
+            return done["status"], done["summary"] + " (ticket already handled)"
+        status, summary = await _process_ticket(ticket_id, payload, virtual_now, world, policy)
+        db.save_ticket_outcome(ticket_id, status, summary)
+        return status, summary
 
-    status, summary = await _process_ticket(ticket_id, payload, virtual_now, world, policy)
-    db.save_ticket_outcome(ticket_id, status, summary)
-    return status, summary
+
+_TICKET_LOCKS: dict[str, "asyncio.Lock"] = {}
 
 
 async def _process_ticket(ticket_id: str, payload: dict, virtual_now: str, world,
