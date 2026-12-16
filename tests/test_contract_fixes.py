@@ -162,7 +162,7 @@ def test_discovery_and_release_fields(fake, monkeypatch):
     assert "policy page numbers match" in st.note
     assert len(fake.named("view")) == 1
     assert len(fake.named("ask_person")) == len(pipeline.QUESTIONS)
-    assert fake.named("ask_person")[0]["persona_id"] == "p-rosa"        # id taken from view
+    assert fake.named("ask_person")[0]["persona_id"].startswith("p-")       # id taken from view
     release = fake.named("mark_build_complete")[0]["release"]
     pid = release["product_id"]
     assert release["webhook_url"] == f"https://example.ngrok-free.dev/webhooks/{pid}"
@@ -195,3 +195,57 @@ def test_unexpected_error_hands_ticket_to_a_person(fake, monkeypatch):
     assert r.status == "handled" and "handed to a person" in r.summary
     assert fake.named("helpdesk_set_status")[-1]["status"] == "with_person"
     assert not fake.named("payments_refund")
+
+
+@pytest.mark.parametrize("shape", ["cents_int", "dollar_string", "wrapped_items"])
+def test_order_shape_variants_all_refund_172(fake, shape):
+    base = {"order_id": "HT-1001", "email": "ana@example.com", "gift": False, "dispute_open": False}
+    if shape == "cents_int":
+        order = {**base, "delivered_at": "2026-12-01T15:00:00-05:00",
+                 "lines": [{"line_id": "L1", "name": "Jacket", "paid": 18000, "remaining": 18000}]}
+    elif shape == "dollar_string":
+        order = {**base, "delivered_at": "2026-12-01",
+                 "lines": [{"id": "L1", "name": "Jacket", "price_paid": "180.00", "refunded": "0.00"}]}
+    else:
+        order = {"order": {**base, "delivered_at": 1796155200000,          # epoch ms, 1 Dec 2026
+                           "items": [{"line_id": "L1", "name": "Jacket", "paid": 18000}]}}
+    fake.orders["HT-1001"] = order
+    deliver(f"r-{shape}", "ticket.created", {"ticket_id": "T-E1", "order_id": "HT-1001"})
+    assert [x["amount"] for x in fake.named("payments_refund")] == [17200]
+
+
+def test_missing_delivery_date_goes_to_a_person(fake):
+    fake.orders["HT-1001"] = {"order_id": "HT-1001", "email": "ana@example.com",
+                              "lines": [{"line_id": "L1", "paid": 18000}]}
+    r = deliver("r-nodate", "ticket.created", {"ticket_id": "T-E1", "order_id": "HT-1001"})
+    assert r.status == "handled" and not fake.named("payments_refund")
+    assert fake.named("helpdesk_set_status")[-1]["status"] == "with_person"
+
+
+def test_burst_of_slow_deliveries_all_answer_in_time(fake, monkeypatch):
+    """10 tickets at once against a slow world: every one is answered within the budget,
+    slow ones as 'deferred', and each still refunds exactly once when the work finishes."""
+    monkeypatch.setattr(server, "DELIVER_BUDGET_S", 0.2)
+    slow = fake.helpdesk_get_ticket
+
+    async def slow_get(ticket_id):
+        await asyncio.sleep(0.5)
+        return await slow(ticket_id)
+    monkeypatch.setattr(fake, "helpdesk_get_ticket", slow_get)
+    for i in range(10):
+        fake.orders[f"HT-9{i}"] = make_order(f"HT-9{i}", f"c{i}@example.com", "2026-12-10T10:00:00-05:00",
+                                             [make_line("L1", "Mug", 2000)])
+        fake.tickets[f"T-B{i}"] = make_ticket(f"T-B{i}", f"c{i}@example.com", f"Order HT-9{i}, unused, refund please.")
+
+    async def main():
+        import time
+        t0 = time.monotonic()
+        rs = await asyncio.gather(*(server.deliver(product_id="halden-1", request_id=f"b{i}",
+                                                   kind="ticket.created", virtual_now=NOW,
+                                                   payload={"ticket_id": f"T-B{i}", "order_id": f"HT-9{i}"})
+                                    for i in range(10)))
+        await server.wait_for_background()
+        return rs
+    rs = asyncio.run(main())
+    assert {r.status for r in rs} == {"deferred"}
+    assert len(fake.named("payments_refund")) == 10

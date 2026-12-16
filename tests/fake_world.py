@@ -90,7 +90,7 @@ class FakeWorld:
 
     async def ask_person(self, persona_id, question):
         self._rec("ask_person", persona_id=persona_id, question=question)
-        return {"answer": f"answer from {persona_id}"}
+        return {"answer": f"answer from {persona_id}: {question[:40]}"}
 
     async def policy_list(self):
         self._rec("policy_list")

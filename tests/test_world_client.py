@@ -62,3 +62,15 @@ def test_world_envelope_is_unwrapped():
     import pytest
     with pytest.raises(WorldError):
         unwrap({"ok": False, "data": None, "error": {"code": "out_of_stock"}})
+
+
+def test_service_envelope_from_contract_check_is_unwrapped():
+    from week_2_harness.world import WorldError, unwrap
+    real = {"status": "ok", "replayed": False, "tool": "helpdesk_get_ticket",
+            "response": {"merged_into": "", "replies": 0, "text": "Please refund order CKO-1, 10.00.",
+                         "ticket": {"id": "CK-1", "customer": "cust-cko-1", "order_id": "CKO-1"},
+                         "ticket_id": "CK-1"}}
+    assert unwrap(real)["ticket"]["order_id"] == "CKO-1"
+    import pytest
+    with pytest.raises(WorldError):
+        unwrap({"status": "error", "replayed": False, "tool": "payments_refund", "response": {"code": "x"}})

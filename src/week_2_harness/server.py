@@ -90,6 +90,8 @@ async def submit_order(
         return SubmitOrderResult(accepted=False, product_id=product_id,
                                  message="kind=change for a product that is not live")
 
+    if kind == "new_product" and db.begin_run(run_id):
+        logging.getLogger(__name__).info("new run %s: earlier run's ids archived and cleared", run_id)
     new_id = product_id if kind == "change" else make_product_id(client_name)
     order = {
         "order_id": order_id, "run_id": run_id, "kind": kind, "product_id": new_id,
@@ -131,6 +133,7 @@ def open_world(world: dict) -> WorldClient:
 
 
 SUMMARY_MAX = 2000
+DELIVER_BUDGET_S = 30   # the contract's deliver deadline is 60 s; leave room for the relay round trip
 
 
 async def _hand_to_person(world: dict, kind: str, payload: dict, exc: Exception):
@@ -183,9 +186,21 @@ async def deliver(
         status, summary = "handled", "world not reachable (synthetic contract-check world): no action"
     else:
         try:
-            async with open_world(order["payload"]["world"]) as world:
-                status, summary = await handle_delivery(kind, payload, virtual_now, world,
-                                                        snap.policy_for)
+            async def work():
+                async with open_world(order["payload"]["world"]) as world:
+                    return await handle_delivery(kind, payload, virtual_now, world, snap.policy_for)
+            # Run 2: 8 deliveries of the first burst timed out (deadline 60 s). Answer within
+            # DELIVER_BUDGET_S: if the world is slower, answer "deferred" now and let the work finish
+            # in the background (it stores the ticket's outcome; money calls carry idempotency keys).
+            task = asyncio.create_task(work())
+            done, _ = await asyncio.wait({task}, timeout=DELIVER_BUDGET_S)
+            if done:
+                status, summary = task.result()
+            else:
+                _tasks.add(task)
+                task.add_done_callback(_tasks.discard)
+                task.add_done_callback(lambda t: t.cancelled() or t.exception())   # no "never retrieved" noise
+                status, summary = "deferred", "still working with slow services; finishing in the background"
         except Exception as exc:  # noqa: BLE001
             # Not stored: a re-send of this request_id will try again (idempotency keys keep
             # any money call that already went through from happening twice).

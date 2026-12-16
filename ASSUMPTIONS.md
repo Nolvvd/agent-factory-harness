@@ -24,3 +24,8 @@ These feed CLAIMS.md later.
 16. STILL OPEN: `payments_label` meaning. We create one label per return: `free=True` for Halden's error, else `free=False` (the $8 fee is already deducted from the amount).
 17. FIXED: the help desk has a short 503 outage. World calls retry up to 5 times (0.5, 1, 2, 4, 8 s), including world errors that say "unavailable".
 18. STILL OPEN: the policy page is read in Phase 1 and its numbers checked against POLICY_V1 (30/60 days, $8, $250, 15%, 1 year). A mismatch is flagged loudly in the order note and the log, but not applied automatically.
+
+## Judgment calls after the run-4 review (16 Dec)
+- Late-return credit above the approval limit (e.g. TK-121, $167.20 under V2) is only OFFERED (credit or exchange, waiting on the customer); approval is requested when a credit is actually issued. Matches the brief's E3-after-change example.
+- Damaged on arrival is treated like a defect (brief E4): replacement first with a free label; if declined or out of stock, item + original shipping refunded, no $8 fee.
+- Return days are counted from delivery (day 0) to the day the ticket was OPENED, in US Eastern time.

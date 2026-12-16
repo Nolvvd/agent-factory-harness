@@ -102,6 +102,11 @@ async def handle_webhook(item: dict) -> dict:
     if not product_id:
         run_id = _find(item, "run_id")
         product_id = db.product_for_run(str(run_id)) if run_id else None
+    if not product_id:                     # no run/product on the item: the one product we run now
+        with db.connect() as conn:
+            row = conn.execute("SELECT product_id FROM orders WHERE product_id IS NOT NULL "
+                               "ORDER BY created_at DESC LIMIT 1").fetchone()
+        product_id = row["product_id"] if row else None
     key = "hook:" + webhook_id
     stored = db.get_webhook_response(key)
     if stored:

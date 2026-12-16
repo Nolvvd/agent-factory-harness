@@ -176,3 +176,25 @@ def test_plain_http_client_parses_json_and_sse():
     assert _parse_rpc_body('{"jsonrpc":"2.0","id":3,"result":{"a":1}}', "application/json", 3)["result"] == {"a": 1}
     sse = 'event: message\ndata: {"jsonrpc":"2.0","id":7,"result":{"item":null}}\n\n'
     assert _parse_rpc_body(sse, "text/event-stream", 7)["result"] == {"item": None}
+
+
+def test_new_run_with_reused_ids_starts_fresh(world):
+    """Practice runs reuse order_id / request_id / ticket ids across runs. A new run_id must not
+    get the old run's stored answers (the pipeline must start, the ticket must be acted on)."""
+    def order_call(mid, run):
+        return call(mid, "submit_order", order_id="o1", run_id=run, kind="new_product",
+                    client_name="Halden Trail", request_text="desk", world=WORLD,
+                    virtual_now="2026-12-13T23:00:00Z")
+    run_items([order_call("m1", "run-A")])
+    from week_2_harness import db
+    pid_a = db.get_order("o1")["product_id"]
+    run_items([call("m2", "deliver", product_id=pid_a, request_id="TK-1", kind="ticket.created",
+                    virtual_now="2026-12-14T13:00:00Z", payload={"ticket_id": "T-E1", "order_id": "HT-1001"})])
+    assert len(world.named("mark_build_complete")) == 1 and len(world.named("payments_refund")) == 1
+
+    run_items([order_call("m3", "run-B")])                     # same order_id, new run
+    assert len(world.named("mark_build_complete")) == 2         # pipeline ran again
+    pid_b = db.get_order("o1")["product_id"]
+    run_items([call("m4", "deliver", product_id=pid_b, request_id="TK-1", kind="ticket.created",
+                    virtual_now="2026-12-14T13:00:00Z", payload={"ticket_id": "T-E1", "order_id": "HT-1001"})])
+    assert len(world.named("payments_refund")) == 2             # acted on in the new run

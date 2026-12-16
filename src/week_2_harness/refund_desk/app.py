@@ -54,10 +54,17 @@ def to_date(value: Any) -> date:
     '2026-12-15T03:00:00Z' is still 14 Dec in New York, so it gives date(2026, 12, 14).
     A plain '2026-12-14' is taken as that date. A time without a zone is taken as Eastern.
     """
+    if isinstance(value, dict):                       # {"date": ...} / {"at": ...}
+        value = _first(value.get("date"), value.get("at"), value.get("iso"), value.get("value"))
+    if value in (None, ""):
+        raise ValueError("no date")                   # unknown -> the caller hands the ticket to a person
+    if isinstance(value, (int, float)):               # epoch seconds or milliseconds
+        secs = value / 1000 if value > 10**11 else value
+        return datetime.fromtimestamp(secs, tz=ZoneInfo("UTC")).astimezone(ET).date()
     v = str(value).strip()
     if "T" not in v and " " not in v:
         return date.fromisoformat(v[:10])
-    dt = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    dt = datetime.fromisoformat(v.replace("Z", "+00:00").replace(" ", "T", 1))
     if dt.tzinfo is None:
         return dt.date()
     return dt.astimezone(ET).date()
@@ -88,17 +95,44 @@ def order_from_world(d: dict | None) -> tuple[Order | None, dict]:
         return None, {}
     if isinstance(d.get("order"), dict):
         d = {**d["order"], **{k: v for k, v in d.items() if k != "order"}}
-    raw_lines = d.get("lines") or []
-    in_cents = any("paid" in l for l in raw_lines)
-    money = cents_to_dollars if in_cents else dec
+    raw_lines = _first(d.get("lines"), d.get("items"), d.get("line_items")) or []
+    if isinstance(raw_lines, dict):                   # real Halden shape: {"L1": {...}, "L2": {...}}
+        raw_lines = [{"line_id": k, **v} if isinstance(v, dict) else {} for k, v in raw_lines.items()]
+    # Shipping is its own line ("SHIP", sku "shipping"): it is the R5 shipping fee, not an item.
+    ship = [l for l in raw_lines if isinstance(l, dict) and (str(l.get("line_id")).upper() == "SHIP"
+                                                            or str(l.get("sku", "")).lower() == "shipping")]
+    raw_lines = [l for l in raw_lines if l not in ship]
+    if ship and "shipping_fee" not in d:
+        d = {**d, "shipping_fee": ship[0].get("remaining", ship[0].get("paid", 0))}
+    raw_lines = [l for l in raw_lines if isinstance(l, dict)]
+
+    def money(v: Any) -> Decimal:
+        """Integer -> cents (the guide: Halden amounts are integer US cents);
+        a float or a string with '.' -> dollars; a {"cents": n} / {"amount": ...} object too."""
+        if isinstance(v, dict):
+            if "cents" in v or "amount_cents" in v:
+                return cents_to_dollars(_first(v.get("cents"), v.get("amount_cents")))
+            v = _first(v.get("amount"), v.get("value"), 0)
+        if v in (None, ""):
+            return Decimal("0.00")
+        if isinstance(v, bool):
+            return Decimal("0.00")
+        if isinstance(v, int):
+            return cents_to_dollars(v)
+        if isinstance(v, float):
+            return dec(v).quantize(Decimal("0.01"))
+        t = str(v).replace("$", "").replace(",", "").strip()
+        return dec(t).quantize(Decimal("0.01")) if "." in t else cents_to_dollars(int(t))
     lines = []
     for l in raw_lines:
-        paid = money(_first(l.get("paid"), l.get("price_paid"), 0))
+        paid = money(_first(l.get("paid"), l.get("paid_cents"), l.get("price_paid"), l.get("price"), 0))
         if "remaining" in l:
             already = paid - money(l["remaining"])
         else:
             already = money(_first(l.get("refunded"), l.get("already_refunded"), 0))
         parts_raw = _first(l.get("kit_parts"), l.get("parts"), l.get("kit")) or {}
+        if isinstance(parts_raw, list):
+            parts_raw = [p if isinstance(p, dict) else {"name": p} for p in parts_raw]
         if isinstance(parts_raw, dict):
             parts = {str(k): money(v) for k, v in parts_raw.items()}
         else:  # a list of {name, list_price}
@@ -145,7 +179,8 @@ def ticket_fields(t: dict) -> dict:
 
 def _as_list(found: Any) -> list:
     if isinstance(found, dict):
-        found = _first(found.get("orders"), found.get("results"), found.get("items")) or []
+        found = _first(found.get("orders"), found.get("results"), found.get("items"),
+                       found.get("order_ids")) or []      # real Halden: {"order_ids": [...]}
     return list(found or [])
 
 
@@ -176,6 +211,10 @@ def facts_from_text(text: str, sender_email: str | None, order: Order | None,
     """TEMPORARY keyword reader: ticket text -> TicketFacts. Replace with the model step."""
     t = (text or "").lower()
     m = ORDER_RE.search(text or "")
+    arrived_bad = (_has(t, "arrived damaged", "damaged in transit", "arrived broken", "came damaged",
+                        "arrived crushed", "arrived bent", "arrived torn", "arrived cracked")
+                   or ("arrived" in t and _has(t, "cracked", "broken", "bent", "dented", "torn",
+                                               "damaged", "smashed", "unusable")))
     wants = "refund"
     if _has(t, "store credit", "credit instead"):
         wants = "credit"
@@ -183,13 +222,17 @@ def facts_from_text(text: str, sender_email: str | None, order: Order | None,
         wants = "exchange"
     facts = TicketFacts(
         wants=wants,
-        unused=not _has(t, "used it", "used them", "worn", "wore", "after using", "been using"),
+        # "Never worn" / "never used it" contain "worn" / "used it": remove the negated forms first.
+        unused=not _has(re.sub(r"\b(never|not|haven't|hasn't|have not|didn't|un)\s*(been\s+)?(worn|wore|used|use)\b", " ", t),
+                        "used it", "used them", "worn", "wore", "after using", "been using"),
         defective=_has(t, "stopped working", "broke", "broken", "defect", "faulty", "fell apart",
-                       "leaks", "leaking"),
-        damaged_on_arrival=_has(t, "arrived damaged", "damaged in transit", "arrived broken",
-                                "came damaged"),
+                       "leaks", "leaking", "split", "got a hole", "a hole", "ripped", "tore ",
+                       "torn", "came apart", "came unstitched", "zip broke", "after normal",
+                       "normal use") or arrived_bad,     # brief E4: damaged on arrival -> replacement first
+        damaged_on_arrival=arrived_bad,
         wrong_item=_has(t, "wrong item", "wrong size sent", "not what i ordered", "sent me the wrong"),
-        missing_parts=_has(t, "missing part", "missing the", "parts missing", "incomplete"),
+        missing_parts=_has(t, "missing part", "missing the", "parts missing", "incomplete",
+                           "lost the", "without the", "didn't include the", "no longer have the"),
         injury=_has(t, "injur", "hurt", "burned", "burnt", "hospital", "unsafe", "fire"),
         legal_threat=_has(t, "lawyer", "solicitor", "legal action", "sue ", "court"),
         is_gift_recipient=_has(t, "was a gift", "received as a gift", "got this as a gift",
@@ -267,6 +310,13 @@ async def _process_ticket(ticket_id: str, payload: dict, virtual_now: str, world
     if not isinstance(policy, Policy):
         # The policy in force when the ticket was opened (no open time -> the delivery's time).
         policy = policy(tf["created_at"] or virtual_now)
+    # Days are counted to the day the customer OPENED the ticket (ET), not to when we got the
+    # delivery: review of run 4 found TK-112 (day 30 at opening) pushed to day 31.
+    try:
+        if tf["created_at"]:
+            now = min(now, to_date(tf["created_at"]))
+    except ValueError:
+        pass
     text = f"{tf['subject']}\n{tf['text']}"
     sender, customer = tf["sender"], tf["customer"]
 
@@ -281,10 +331,19 @@ async def _process_ticket(ticket_id: str, payload: dict, virtual_now: str, world
         except WorldError as exc:
             log.info("order %s not found (%s)", order_id, str(exc)[:80])
     elif sender or customer:
-        found = _as_list(await world.payments_find_orders(str(_first(customer, sender))))
+        found = []
+        for q in [x for x in (sender, customer) if x]:     # email first: it is what R9 matches on
+            try:
+                found = _as_list(await world.payments_find_orders(str(q)))
+            except WorldError as exc:
+                log.info("find_orders failed (%s)", str(exc)[:80])
+            if found:
+                break
         if len(found) == 1:
             order_json = found[0]
-            if isinstance(order_json, dict) and "lines" not in order_json:
+            if isinstance(order_json, str):
+                order_json = await world.payments_get_order(order_json)
+            elif isinstance(order_json, dict) and "lines" not in order_json:
                 oid = _first(order_json.get("order_id"), order_json.get("id"))
                 order_json = await world.payments_get_order(str(oid)) if oid else None
     order, meta = order_from_world(order_json)
@@ -320,6 +379,8 @@ async def _request_approval(world, ticket_id, order: Order, facts: TicketFacts, 
                f"(rules {', '.join(rules)}). Over the ${policy.approval_limit} limit.")
     res = await world.teamchat_request_approval(APPROVAL_CHANNEL, to_cents(amount), subject,
                                                 key("approval-request"))
+    if isinstance(res, dict) and isinstance(res.get("approval"), dict):
+        res = res["approval"]
     approval_id = str(_first(res.get("approval_id"), res.get("id")) if isinstance(res, dict) else "") \
         or key("approval")
     await world.helpdesk_note(ticket_id, f"Waiting for approval in {APPROVAL_CHANNEL}: {subject}",
@@ -429,7 +490,7 @@ async def _pay(world, order_id: str, lines: list[list[str]], action: str, amount
         # R5: refund the original shipping fee. Not an order line, so the world may refuse it:
         # then we leave a note for the team instead of failing the whole ticket.
         try:
-            await world.payments_refund(order_id, "shipping", to_cents(shipping), key("shipping"),
+            await world.payments_refund(order_id, "SHIP", to_cents(shipping), key("shipping"),
                                         reason="original shipping fee (R5)")
         except WorldError as exc:
             log.info("shipping refund refused: %s", str(exc)[:120])

@@ -253,3 +253,33 @@ def product_for_run(run_id: str) -> str | None:
         if json.loads(row["payload"]).get("run_id") == run_id:
             return row["product_id"]
     return None
+
+
+RUN_TABLES = ("orders", "deliveries", "pending_approvals", "order_progress", "webhook_responses",
+              "ticket_outcomes", "processed_events")
+
+
+def begin_run(run_id: str) -> bool:
+    """A new Sim Hours run reuses ids from earlier runs (order_id 'check-order-1', request_id
+    'TK-101', the same ticket ids...). Our idempotency stores would then answer the NEW run with
+    the OLD run's results and do nothing (seen in practice: the pipeline never started).
+    So when a new run_id starts, copy the database to data/archive/ and clear the per-run tables.
+    Releases (versions, live pointer) are kept. Returns True if a reset happened."""
+    import shutil
+    import time
+    with connect() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+        row = conn.execute("SELECT value FROM meta WHERE key = 'current_run'").fetchone()
+        current = row["value"] if row else None
+        if current == run_id:
+            return False
+        has_data = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0] > 0
+    if has_data:
+        archive = db_path().parent / "archive"
+        archive.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(db_path(), archive / f"harness-{time.strftime('%Y%m%d-%H%M%S')}-{(current or 'none')[:12]}.db")
+    with connect() as conn:
+        for table in RUN_TABLES:
+            conn.execute(f"DELETE FROM {table}")
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('current_run', ?)", (run_id,))
+    return True

@@ -95,10 +95,18 @@ def _result_data(result: Any) -> Any:
 def unwrap(data: Any) -> Any:
     """The Sim Hours world wraps every answer: {"ok": true, "data": {...}, "error": null}.
     (Seen in run 2: every delivery failed because we read the wrapper, not the order.)"""
+    # Service tools (helpdesk_*, payments_*, teamchat_*) use another wrapper, seen in the
+    # contract-check run: {"status": "ok", "replayed": false, "response": {...}, "tool": "..."}.
+    if isinstance(data, dict) and "response" in data and "status" in data and (
+            "tool" in data or "replayed" in data):
+        if str(data.get("status")).lower() not in ("ok", "success", "replayed"):
+            raise WorldError(json.dumps({k: data.get(k) for k in ("status", "error", "response")},
+                                        default=str)[:300])
+        return unwrap(data.get("response"))
     if isinstance(data, dict) and "ok" in data and ("data" in data or "error" in data):
         if data.get("ok") is False or data.get("error"):
             raise WorldError(json.dumps(data.get("error"), default=str)[:300])
-        return data.get("data")
+        return unwrap(data.get("data"))     # real runs: {ok, data: {status, response: {...}}}
     return data
 
 
@@ -199,6 +207,7 @@ class WorldClient:
                 log.info("world call %s ok", name)
                 return data
             except WorldError as exc:
+                _capture(name, args, {"error": str(exc)[:500]})
                 if attempt >= retries or not _error_is_transient(str(exc)):
                     log.info("world call %s returned an error: %s", name, str(exc)[:200])
                     raise
@@ -292,6 +301,8 @@ class WorldClient:
         if isinstance(customer, dict):
             customer = customer.get("id") or customer.get("email")
         lines = o.get("lines") or []
+        if isinstance(lines, dict):                    # real Halden: {"L1": {...}}
+            lines = [{"line_id": k, **v} if isinstance(v, dict) else {"line_id": k} for k, v in lines.items()]
         first = (lines[0].get("line_id") or lines[0].get("id")) if lines and isinstance(lines[0], dict) else None
         return customer, first
 

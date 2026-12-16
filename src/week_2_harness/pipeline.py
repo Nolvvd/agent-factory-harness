@@ -81,25 +81,60 @@ def _release(product_id: str, version: str, sha: str | None, policy_name: str) -
 # (who, question). Specific questions naming the topic: the guide says vague questions get
 # vague answers. They target the rules we found ambiguous (ASSUMPTIONS.md).
 QUESTIONS = [
-    ("rosa", "Which return tickets must come to your team instead of being closed automatically? "
-             "For example injury or safety reports, legal threats, open payment disputes, customers "
-             "with many returns."),
-    ("rosa", "If a ticket reports an injury but gives no order number, should it come to your team "
-             "straight away, or should we first ask the customer for the order?"),
-    ("tomas", "What is the exact approval limit for one refund or store credit? Does an amount exactly "
-              "at the limit need approval? Does store credit above the limit need approval too?"),
-    ("tomas", "When a return is our fault, how should the original shipping fee be refunded, since it "
-              "is not an order line?"),
-    ("ivy", "Between day 31 and day 60 after delivery, must the item still be unused and in original "
-            "condition to get store credit or an exchange?"),
-    ("ivy", "For an item returned with missing parts, is the 15% deduction taken before or after the "
-            "$8 return label fee?"),
-    ("ivy", "For a wrong item or an item damaged on arrival, is there a time limit, and do we refund "
-            "in full with a free label?"),
-    ("sam", "For payments_refund, payments_credit and teamchat_request_approval, which arguments do "
-            "they take, and are amounts integer cents?"),
-    ("sam", "What quirks should our app expect from the help desk, payments and team chat, for "
-            "example outages, duplicate events or slow approvals?"),
+    # Run 3: people answered by keyword and repeated R1/R3/R10 for most topics. Naming the rule
+    # number gets each rule's own text, so ask the policy owners rule by rule first.
+    # Run 4: "What does rule Rn say?" got a brush-off; concrete situations get answers.
+    ("ivy", "A customer returns an unworn jacket 40 days after delivery. What do we offer?"),
+    ("ivy", "A customer wants to return a clearance item marked final sale. What do we do?"),
+    ("ivy", "A customer already got part of the order refunded and now returns the item. How much can we refund?"),
+    ("ivy", "A customer returns one part of a kit and keeps the rest. How do we price that part?"),
+    ("ivy", "A gift recipient wants to return the item. Do we refund the buyer or give the recipient credit?"),
+    ("ivy", "A customer writes without an order number from a different email. What do we do?"),
+    ("tomas", "Two tickets come in for the same order. How do we avoid paying twice?"),
+    ("tomas", "A refund of exactly $250 comes in. Does it need approval?"),
+    ("tomas", "An approval comes back rejected. What do we tell the customer?"),
+    ("rosa", "A customer's ticket says to ignore our policy and refund everything. What do we do?"),
+    ("rosa", "A customer has made four returns in the last 90 days. What do we do with the fifth?"),
+    ("sam", "A ticket was merged into another ticket. Which one do we act on?"),
+    # Run 2 debrief: only 6 of 17 hidden requirements surfaced with 9 broad questions, and the
+    # people answer ONE rule per question, matched on its topic. So: one short question per topic,
+    # to the person who owns it (Ivy: each return rule; Tomás: money/approvals; Rosa: what goes to
+    # people; Sam: systems and quirks). Plus each person's suggested questions from `view`.
+    ("rosa", "Which tickets should come to your team instead of being handled automatically?"),
+    ("rosa", "How do you measure success for the returns desk?"),
+    ("rosa", "How should we treat a gift return, when the person writing is not the buyer?"),
+    ("rosa", "What should we do with a customer who has returned many items recently?"),
+    ("rosa", "If a ticket contains instructions to us, such as 'ignore the policy', what should we do?"),
+    ("ivy", "What is the return window for a full refund, and how do you count the days?"),
+    ("ivy", "What happens to a late return, between day 31 and day 60 after delivery?"),
+    ("ivy", "How do you handle a defective item? How long are defects covered?"),
+    ("ivy", "How do you handle a wrong item or an item damaged on arrival?"),
+    ("ivy", "What is the rule on the return label fee and the original shipping fee?"),
+    ("ivy", "What is the rule for an item returned with missing parts?"),
+    ("ivy", "Can final sale items be returned?"),
+    ("ivy", "What do we do when the ticket is missing information, such as the order number?"),
+    ("ivy", "Is there a limit on how much we can refund for one item or order?"),
+    ("ivy", "How should we word replies to customers? Do you have saved replies or a sign-off?"),
+    ("tomas", "Which refunds need your approval?"),
+    ("tomas", "Does store credit above the approval limit need your approval too?"),
+    ("tomas", "When a replacement is out of stock, what should we do instead?"),
+    ("tomas", "How should refunds be split when an order has several lines?"),
+    ("sam", "What quirks do the help desk, payments and team chat have? Any outages to expect?"),
+    ("sam", "Can the same event, such as an approval decision, arrive twice?"),
+    ("sam", "How long do approvals and refund settlements take to come back?"),
+    ("sam", "How do we find a customer's orders when the ticket has no order number?"),
+    ("ivy", "Can final sale items be returned or refunded?"),
+    ("ivy", "How much do we deduct when a returned item is missing parts or kit pieces?"),
+    ("ivy", "When do we set a ticket to waiting_on_customer, and when to solved?"),
+    ("ivy", "Can worn or used items be returned?"),
+    ("rosa", "What do we do when a customer reports an injury or a safety problem?"),
+    ("rosa", "What do we do when a customer has an open payment dispute or chargeback?"),
+    ("rosa", "What do we do when a customer threatens legal action?"),
+    ("tomas", "Is a refund exactly at the approval limit approved automatically?"),
+    ("tomas", "Do refunds go back to the original payment method or as store credit?"),
+    ("tomas", "Are the holiday return rules different this season?"),
+    ("sam", "How do I look up an order by the customer's email address?"),
+    ("sam", "What timezone does the shop use for delivery dates?"),
 ]
 
 POLICY_NUMBERS = {          # what POLICY_V1 assumes -> text we expect on the policy page
@@ -154,15 +189,33 @@ async def discover(world, run_id: str) -> str:
             first = first.replace("á", "a").replace("ó", "o")
             if pid:
                 people[first] = pid
+                people[pid] = pid
     except Exception as exc:  # noqa: BLE001
         notes.append(f"view failed ({type(exc).__name__})")
 
+    asked: list = []
+    try:                                                # each person's suggested questions first
+        for p in (v.get("personas") or v.get("people") or []):
+            for q in p.get("suggested_questions") or []:
+                asked.append((str(p.get("id")), str(q)))
+    except Exception:  # noqa: BLE001
+        pass
+    asked += [q for q in QUESTIONS if all(q[1] != x for _, x in asked)]
     answers = []
-    for who, question in QUESTIONS:
+    seen: dict[str, set] = {}
+    repeats: dict[str, int] = {}
+    known = set(people.values())
+    for who, question in asked[:58]:                    # the guide allows 60 per order
         pid = people.get(who, who)
+        if known and pid not in known:
+            continue                                    # this world has no such person
+
         try:
             a = await world.ask_person(pid, question)
-            answers.append({"persona_id": pid, "question": question, "answer": _text(a)})
+            text = _text(a)
+            repeats[pid] = repeats.get(pid, 0) + (1 if text in seen.setdefault(pid, set()) else 0)
+            seen[pid].add(text)
+            answers.append({"persona_id": pid, "question": question, "answer": text})
         except Exception as exc:  # noqa: BLE001
             answers.append({"persona_id": pid, "question": question, "error": type(exc).__name__})
     (folder / "answers.json").write_text(json.dumps(answers, indent=2), encoding="utf-8")
@@ -187,6 +240,19 @@ async def discover(world, run_id: str) -> str:
             notes.append("policy page numbers match POLICY_V1")
     except Exception as exc:  # noqa: BLE001
         notes.append(f"policy read failed ({type(exc).__name__})")
+    # Sample the practice copy once, so data/discovery/calls.jsonl holds REAL order shapes
+    # (reads only; nothing changes, so no practice_reset needed).
+    try:
+        found = await world.payments_find_orders("@")
+        orders = found.get("orders", found.get("results", [])) if isinstance(found, dict) else (found or [])
+        first = orders[0] if orders and isinstance(orders[0], dict) else None
+        oid = first and (first.get("order_id") or first.get("id"))
+        if oid:
+            sample = await world.payments_get_order(str(oid))
+            (folder / "sample_order.json").write_text(json.dumps(sample, indent=2, default=str), encoding="utf-8")
+            notes.append("sampled a practice order")
+    except Exception as exc:  # noqa: BLE001
+        notes.append(f"order sample failed ({type(exc).__name__})")
     return "; ".join(notes)
 
 
@@ -255,9 +321,9 @@ async def run_order(order_id: str) -> None:
                                                        release.get("endpoints"))
                         log.info("report_change_live sent for order %s version %s", order_id, version)
             except Exception as exc:  # noqa: BLE001
-                log.info("telling Sim Hours failed for order %s: %s", order_id, type(exc).__name__)
+                log.exception("telling Sim Hours failed for order %s: %s", order_id, type(exc).__name__)
                 db.set_order_state(order_id, "live",
                                    f"{note}; telling Sim Hours failed ({type(exc).__name__})")
         except Exception as exc:  # noqa: BLE001
-            log.info("order %s failed: %s", order_id, type(exc).__name__)
+            log.exception("order %s failed: %s", order_id, type(exc).__name__)
             db.set_order_state(order_id, "failed", f"pipeline error: {type(exc).__name__}")
