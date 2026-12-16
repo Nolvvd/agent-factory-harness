@@ -540,3 +540,30 @@ async def approval_decided(data: dict, world) -> tuple[str, str]:
     db.save_ticket_outcome(ticket_id, status, summary)
     db.save_processed_event(event_id, {"status": status, "summary": summary})
     return status, summary
+
+
+async def sweep_pending_approvals(world) -> int:
+    """Safety net for the rubric's "approvals completed": if an approval.decided webhook was
+    missed or could not be matched, ask team chat for each pending approval's decision and
+    finish it the same way. approval_decided() checks the pending state and uses the same
+    idempotency keys, so a webhook and a sweep can never pay twice. Returns how many it finished."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT approval_key FROM pending_approvals WHERE state = 'pending'").fetchall()
+    finished = 0
+    for row in rows:
+        approval_id = row["approval_key"]
+        if not approval_id or approval_id.startswith("ticket:"):
+            continue
+        try:
+            r = await world.teamchat_get_approval(approval_id)
+        except Exception as exc:  # noqa: BLE001
+            log.info("approval %s check failed (%s)", approval_id, type(exc).__name__)
+            continue
+        a = r.get("approval", r) if isinstance(r, dict) else {}
+        decision = str(_first(a.get("decision"), a.get("status"), a.get("state"), "")).lower()
+        decision = {"approve": "approved", "reject": "rejected", "denied": "rejected",
+                    "declined": "rejected"}.get(decision, decision)
+        if decision in ("approved", "rejected"):
+            await approval_decided({"approval_id": approval_id, "decision": decision}, world)
+            finished += 1
+    return finished

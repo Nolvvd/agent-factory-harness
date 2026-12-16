@@ -61,3 +61,47 @@ def test_every_recorded_ticket_is_decided_without_fallback():
         assert status in ("handled", "deferred"), (tid, summary)
     for row in table:
         print(*row, sep=" | ")
+
+
+def test_approval_completes_by_webhook_or_sweep_and_never_twice(tmp_path, monkeypatch):
+    """Rubric "approvals completed": TK-102 ($412) waits for approval; then the decision arrives
+    by webhook AND by the sweep (and the webhook again). Exactly one refund, reply, solved."""
+    monkeypatch.setenv("HARNESS_DB", str(tmp_path / "a.db"))
+    from week_2_harness.refund_desk.app import approval_decided, sweep_pending_approvals
+
+    class Approving(Recorded):
+        async def _raw_call(self, name, args):
+            if name == "teamchat_get_approval":
+                self.calls.append((name, args))
+                return {"approval": {"approval_id": args.get("approval_id"), "decision": "approved"}}
+            return await super()._raw_call(name, args)
+
+    w = Approving()
+    status, _ = asyncio.run(handle_delivery("ticket.created", {"ticket_id": "TK-102"},
+                                            "2026-12-14T16:00:00Z", w, policy_for))
+    assert status == "deferred"
+    assert not [c for c in w.calls if c[0] == "payments_refund"]
+    asyncio.run(approval_decided({"approval_id": "ap-1", "decision": "approved", "amount": 41200,
+                                  "subject": "Ticket TK-102 / order HO-102"}, w))
+    asyncio.run(sweep_pending_approvals(w))
+    asyncio.run(approval_decided({"approval_id": "ap-1", "decision": "approved"}, w))
+    refunds = [c for c in w.calls if c[0] == "payments_refund"]
+    assert len(refunds) == 1 and refunds[0][1]["amount"] == 41200
+    assert [c for c in w.calls if c[0] == "helpdesk_set_status" and c[1]["status"] == "solved"]
+
+
+def test_sweep_finishes_approval_when_webhook_is_missed(tmp_path, monkeypatch):
+    monkeypatch.setenv("HARNESS_DB", str(tmp_path / "b.db"))
+    from week_2_harness.refund_desk.app import sweep_pending_approvals
+
+    class Approving(Recorded):
+        async def _raw_call(self, name, args):
+            if name == "teamchat_get_approval":
+                return {"status": "approved"}
+            return await super()._raw_call(name, args)
+
+    w = Approving()
+    asyncio.run(handle_delivery("ticket.created", {"ticket_id": "TK-102"}, "2026-12-14T16:00:00Z",
+                                w, policy_for))
+    assert asyncio.run(sweep_pending_approvals(w)) == 1
+    assert len([c for c in w.calls if c[0] == "payments_refund"]) == 1

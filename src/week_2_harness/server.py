@@ -17,7 +17,7 @@ from mcp.server.mcpserver import MCPServer  # mcp 2.x: FastMCP was renamed MCPSe
 from mcp.server.transport_security import TransportSecuritySettings
 
 from week_2_harness import db, pipeline, releases
-from week_2_harness.refund_desk.app import handle_delivery
+from week_2_harness.refund_desk.app import handle_delivery, sweep_pending_approvals
 from week_2_harness.webhooks import webhook_endpoint
 from week_2_harness.world import WorldClient
 from week_2_harness.auth import SignatureMiddleware
@@ -188,7 +188,12 @@ async def deliver(
         try:
             async def work():
                 async with open_world(order["payload"]["world"]) as world:
-                    return await handle_delivery(kind, payload, virtual_now, world, snap.policy_for)
+                    out = await handle_delivery(kind, payload, virtual_now, world, snap.policy_for)
+                    try:                    # finish any approval whose webhook we missed
+                        await sweep_pending_approvals(world)
+                    except Exception:  # noqa: BLE001
+                        logging.getLogger(__name__).exception("approval sweep failed")
+                    return out
             # Run 2: 8 deliveries of the first burst timed out (deadline 60 s). Answer within
             # DELIVER_BUDGET_S: if the world is slower, answer "deferred" now and let the work finish
             # in the background (it stores the ticket's outcome; money calls carry idempotency keys).
