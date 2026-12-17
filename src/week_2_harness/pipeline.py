@@ -339,6 +339,25 @@ def _build_generic_mold(kind: str, product_id: str, version: str, order: dict, r
     return generic_app.save_mold(product_id, version, m)
 
 
+_PUBLISH_TASKS: set = set()
+
+
+def _start_publish(product_id: str, order_id: str, run_id: str, product_repo: dict) -> None:
+    from week_2_harness import factory as product_factory
+
+    async def publish():
+        try:
+            with ledger.stage(product_id, order_id, run_id, "publish") as st:
+                out = await asyncio.to_thread(product_factory.publish, product_repo)
+                st["artifact"] = out.get("repo_url")
+                st["result"] = product_factory.summary(out)
+        except Exception:  # noqa: BLE001 - publishing never affects the live release
+            log.exception("publishing %s to GitHub failed", product_id)
+    task = asyncio.create_task(publish())
+    _PUBLISH_TASKS.add(task)
+    task.add_done_callback(_PUBLISH_TASKS.discard)
+
+
 def _mold_file(product_id: str, version: str, run_id: str, generic: bool):
     from week_2_harness import generic_app
     if generic:
@@ -412,7 +431,8 @@ async def run_order(order_id: str) -> None:
                         order_id=order_id, run_id=run_id, version=version,
                         engine="generic" if generic else "halden",
                         mold_path=_mold_file(product_id, version, run_id, generic),
-                        request_text=order.get("request_text", ""), virtual_now=vnow)
+                        request_text=order.get("request_text", ""), virtual_now=vnow,
+                        publish_now=False)      # local commit only; GitHub after going live
                     sha = product_repo["commit_sha"]
                     st["artifact"] = product_repo["repo"]
                     st["result"] = product_factory.summary(product_repo)
@@ -435,13 +455,18 @@ async def run_order(order_id: str) -> None:
             db.set_order_state(order_id, "deploying", f"switching live to {version}")
             old = await releases.switch_live(product_id, version, vnow)
             release = _release(product_id, version, sha, policy_name)
-            if product_repo and product_repo.get("repo_url") and product_repo.get("pushed"):
-                release["repo_url"] = product_repo["repo_url"]
+            if product_repo and product_repo.get("repo_url"):
+                release["repo_url"] = product_repo["repo_url"]   # pushed moments later, below
             releases.append_release_note(version, sha, run_id, order_id, policy_name, vnow)
             note = f"{version} live" + (f", {old} retired" if old else "")
             if discovery_note:
                 note += f"; discovery: {discovery_note}"
             db.set_order_state(order_id, "live", note[:900], release)
+
+            # GitHub (repo, issue, push) is slow: do it in the background, AFTER going live, so a
+            # change order is live as soon as its health check passes (contract check: CK-1).
+            if product_repo:
+                _start_publish(product_id, order_id, run_id, product_repo)
 
             # tell Sim Hours
             factory = open_factory_world(order["world"])

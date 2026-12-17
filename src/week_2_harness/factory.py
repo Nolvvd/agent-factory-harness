@@ -118,11 +118,11 @@ def ensure_remote_repo(name: str) -> None:
         log.warning("could not check/create GitHub repo (%s)", type(exc).__name__)
 
 
-def open_issue(repo: Path, name: str, title: str, body: str) -> tuple[int, str | None]:
+def open_issue(repo: Path, name: str, title: str, body: str, remote: bool = True) -> tuple[int, str | None]:
     """GitHub issue when the bot token and remote allow it; the local file is written either way."""
     number, url = _next_issue_number(repo), None
     owner_repo = _owner_repo(_remote(name))
-    if _token() and owner_repo:
+    if remote and _token() and owner_repo:
         try:
             r = httpx.post(f"https://api.github.com/repos/{owner_repo[0]}/{owner_repo[1]}/issues",
                            headers={"Authorization": f"Bearer {_token()}",
@@ -141,7 +141,8 @@ def open_issue(repo: Path, name: str, title: str, body: str) -> tuple[int, str |
 
 
 def build_product(*, product_id: str, client: str, kind: str, order_id: str, run_id: str, version: str,
-                  engine: str, mold_path: Path | None, request_text: str, virtual_now: str) -> dict:
+                  engine: str, mold_path: Path | None, request_text: str, virtual_now: str,
+                  publish_now: bool = True) -> dict:
     """Write, commit and (if configured) push one release of the product. Returns
     {repo, repo_url, commit_sha, issue, pushed}."""
     name = slug(product_id, client)
@@ -149,8 +150,9 @@ def build_product(*, product_id: str, client: str, kind: str, order_id: str, run
     title = f"{'Build' if kind == 'new_product' else 'Change'} {version}: order {order_id}"
     body = (f"Order `{order_id}` ({kind}) from Sim Hours run `{run_id}` at virtual time {virtual_now}.\n\n"
             f"Request:\n\n> " + (request_text or "(none)").replace("\n", "\n> ")[:3000])
-    ensure_remote_repo(name)
-    number, issue_url = open_issue(repo, name, title, body)
+    if publish_now:
+        ensure_remote_repo(name)
+    number, issue_url = open_issue(repo, name, title, body, remote=publish_now)
 
     if mold_path and Path(mold_path).exists():
         shutil.copy(mold_path, repo / "mold.json")
@@ -170,16 +172,47 @@ def build_product(*, product_id: str, client: str, kind: str, order_id: str, run
                                f"Made by the harness for order {order_id}. Closes #{number}.")
     sha = _git(repo, "rev-parse", "HEAD")
     pushed, remote = False, _remote(name)
-    if remote:
-        try:
-            _git(repo, "push", "-u", "origin", "main")
-            pushed = True
-        except (RuntimeError, subprocess.SubprocessError) as exc:
-            log.warning("push of %s failed: %s", name, exc)
+    if remote and publish_now:
+        pushed = push(repo, name)
     out = {"repo": str(repo), "repo_url": remote.removesuffix(".git") if remote else None,
-           "commit_sha": sha, "issue": number, "issue_url": issue_url, "pushed": pushed}
+           "commit_sha": sha, "issue": number, "issue_url": issue_url, "pushed": pushed,
+           "name": name, "title": title, "body": body}
     log.info("product %s %s committed %s (issue #%s, pushed=%s)", name, version, sha[:10], number, pushed)
     return out
+
+
+def push(repo: Path, name: str) -> bool:
+    try:
+        _git(repo, "push", "-u", "origin", "main")
+        return True
+    except (RuntimeError, subprocess.SubprocessError) as exc:
+        log.warning("push of %s failed: %s", name, exc)
+        return False
+
+
+def publish(result: dict) -> dict:
+    """The slow, network part, done AFTER the release is live: create the GitHub repo if needed,
+    open the GitHub issue for this order (same title/body as issues/<n>.md), push the commits."""
+    name, repo = result["name"], Path(result["repo"])
+    if not _remote(name):
+        return result
+    ensure_remote_repo(name)
+    owner_repo = _owner_repo(_remote(name))
+    if _token() and owner_repo and not result.get("issue_url"):
+        try:
+            r = httpx.post(f"https://api.github.com/repos/{owner_repo[0]}/{owner_repo[1]}/issues",
+                           headers={"Authorization": f"Bearer {_token()}", "Accept": "application/vnd.github+json"},
+                           json={"title": result["title"], "body": result["body"]}, timeout=20)
+            if r.status_code < 300:
+                result["issue_url"] = r.json().get("html_url")
+                if int(r.json()["number"]) != int(result["issue"]):
+                    log.warning("GitHub numbered the issue #%s, the commit names #%s", r.json()["number"],
+                                result["issue"])
+        except httpx.HTTPError as exc:
+            log.warning("GitHub issue not created (%s)", type(exc).__name__)
+    result["pushed"] = push(repo, name)
+    log.info("published %s: pushed=%s", name, result["pushed"])
+    return result
 
 
 def summary(result: dict) -> str:

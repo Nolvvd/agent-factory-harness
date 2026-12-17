@@ -42,3 +42,5 @@ Release log appended automatically by `releases.append_release_note()` ([src/wee
 | 1.1.0 | generic | b684c227e6c9 | 2026-01-05T09:02:30Z | 2026-12-17T15:26:15+00:00 | 01a2849b-a336-7064-9139-36e64c3ccdc4 | check-change-1 |
 | 1.0.0 | generic | ec5f11292997 | 2026-01-05T09:00:00Z | 2026-12-17T15:35:09+00:00 | 01a284a3-d0d8-77c5-b36a-67c72fd79815 | check-order-1 |
 | 1.1.0 | generic | 0afd879a33e1 | 2026-01-05T09:02:30Z | 2026-12-17T15:35:43+00:00 | 01a284a3-d0d8-77c5-b36a-67c72fd79815 | check-change-1 |
+| 1.0.0 | generic | 06200ad0a5c5 | 2026-01-05T09:00:00Z | 2026-12-17T16:25:18+00:00 | 01a284d1-1bb4-70c6-a810-7d2a6a491735 | check-order-1 |
+| 1.1.0 | generic | da6c422381d8 | 2026-01-05T09:02:30Z | 2026-12-17T16:25:31+00:00 | 01a284d1-1bb4-70c6-a810-7d2a6a491735 | check-change-1 |
