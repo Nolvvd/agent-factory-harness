@@ -29,7 +29,7 @@ BRUSH_OFFS = ("ask me about", "walk you through", "can't help with", "not someth
 
 # (name, pattern on a rule's text, how to read the match, default, why that default)
 NUMBERS = [
-    ("approval_limit", r"above \$(\d+(?:\.\d\d)?)", "dollars", "250.00",
+    ("approval_limit", r"(?:above|over|more than) \$(\d+(?:\.\d\d)?)", "dollars", "250.00",
      "Halden Trail's limit; nobody at this client stated one"),
     ("label_fee", r"\$(\d+(?:\.\d\d)?) label fee", "dollars", "8.00",
      "Halden Trail's fee; nobody at this client stated one"),
@@ -111,12 +111,22 @@ def build_mold(folder: Path, product_id: str, client: str, run_id: str) -> dict:
                 hit = {"value": _read_number(kind, m.group(1)), "default": False,
                        "source": f"{r['id']} ({r['source']})", "said": m.group(0)}
                 break
+        if hit is None:
+            # No numbered rule says it: look in the policy prose, then in what people said.
+            sources = [("policy page", policy)] + [(f"answer #{p['n']} ({p['persona_id']})", p["answer"])
+                                                   for p in people]
+            for where, text in sources:
+                m = re.search(pattern, text or "", re.I)
+                if m:
+                    hit = {"value": _read_number(kind, m.group(1)), "default": False,
+                           "source": where, "said": m.group(0)}
+                    break
         numbers[name] = hit or {"value": default, "default": True, "reason": why}
 
     mold = {
         "product_id": product_id, "client": client, "run_id": run_id,
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "rules": all_rules, "numbers": numbers, "people": people,
+        "rules": all_rules, "policy_text": policy[:12000], "numbers": numbers, "people": people,
         "defaults": [n for n, v in numbers.items() if v["default"]],
         "questions_asked": len(answers),
     }

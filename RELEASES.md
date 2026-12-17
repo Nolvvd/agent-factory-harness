@@ -36,3 +36,5 @@ Release log appended automatically by `releases.append_release_note()` ([src/wee
 | 1.1.0 | v2-holiday | 2ac2046ff0c3 | 2026-01-05T09:02:30Z | 2026-12-16T13:47:20+00:00 | 01a27f1a-f41d-77c2-8f70-fcebf5158763 | check-change-1 |
 | 1.0.0 | v1 | 2ac2046ff0c3 | 2026-12-13T23:00:00Z | 2026-12-16T13:54:47+00:00 | 01a27f1f-bdbc-738c-a91a-2c0890bd60f5 | halden-order-1 |
 | 1.1.0 | v2-holiday | 2ac2046ff0c3 | 2026-12-14T20:00:00Z | 2026-12-16T13:59:02+00:00 | 01a27f1f-bdbc-738c-a91a-2c0890bd60f5 | halden-change-1 |
+| 1.0.0 | generic | 54867e86d60c | 2026-01-05T09:00:00Z | 2026-12-17T14:47:29+00:00 | 01a28478-0c7b-764c-a42d-ac82cfabaae3 | check-order-1 |
+| 1.1.0 | generic | f7db60284030 | 2026-01-05T09:02:30Z | 2026-12-17T14:47:52+00:00 | 01a28478-0c7b-764c-a42d-ac82cfabaae3 | check-change-1 |

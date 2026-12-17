@@ -212,7 +212,8 @@ async def discover(world, run_id: str) -> str:
     except Exception:  # noqa: BLE001
         pass
     tool_names = set(getattr(world, "tool_names", set()) or [])
-    if tool_names and "payments_get_order" not in tool_names:
+    unseen = bool(tool_names) and "payments_get_order" not in tool_names
+    if unseen:
         # An unseen client: ask every person in the view the same situation-style questions.
         ids = sorted({v for v in people.values()})
         asked += [(pid, q) for q in GENERIC_QUESTIONS for pid in ids if all(q != x for _, x in asked)]
@@ -249,12 +250,14 @@ async def discover(world, run_id: str) -> str:
             texts.append(f"=== {pid} ===\n" + _text(await world.policy_read(pid)))
         policy_text = "\n\n".join(texts)
         (folder / "policy_v1.txt").write_text(policy_text, encoding="utf-8")
-        missing = check_policy_numbers(policy_text)
+        missing = check_policy_numbers(policy_text) if not unseen else []
         if missing:
             log.warning("!!! POLICY PAGE DIFFERS FROM POLICY_V1: not found: %s !!!", ", ".join(missing))
             notes.append("POLICY CHECK: not found on the page: " + ", ".join(missing))
-        else:
+        elif not unseen:
             notes.append("policy page numbers match POLICY_V1")
+        else:
+            notes.append(f"policy pages read ({len(page_ids)})")
     except Exception as exc:  # noqa: BLE001
         notes.append(f"policy read failed ({type(exc).__name__})")
     # Sample the practice copy once, so data/discovery/calls.jsonl holds REAL order shapes
@@ -300,6 +303,24 @@ def _build_generic_mold(kind: str, product_id: str, version: str, order: dict, r
     else:
         prev = releases.get_live_version(product_id) or "1.0.0"
         m = generic_app.load_mold(product_id, prev) or {"rules": [], "people": []}
+        lim = re.search(r"(?:approv[^.]*?(?:over|above|more than)\s*\$\s?(\d+(?:\.\d\d)?))|"
+                        r"(?:(?:over|above|more than)\s*\$\s?(\d+(?:\.\d\d)?)[^.]*approv)|"
+                        r"(?:approval limit[^.$]*\$\s?(\d+(?:\.\d\d)?))",
+                        order.get("request_text", ""), re.I)
+        post = re.search(r"post (?:every|each|all)\s+(refunds?|credits?|money)[^#.]*#?\s*([a-z][a-z0-9-]*)",
+                         order.get("request_text", ""), re.I)
+        if post:
+            # "post every refund in #approvals": every money action goes to that channel first and
+            # waits for its decision (a refund made without it was flagged against_rule).
+            m.setdefault("numbers", {})["approval_limit"] = {
+                "value": "0.00", "default": False, "source": f"change order {order['order_id']}",
+                "said": post.group(0)[:120]}
+            m["approval_channel"] = post.group(2).lower()
+        if lim:
+            value = next(g for g in lim.groups() if g)
+            m.setdefault("numbers", {})["approval_limit"] = {
+                "value": f"{float(value):.2f}", "default": False,
+                "source": f"change order {order['order_id']}", "said": lim.group(0)[:120]}
         m["changes"] = list(m.get("changes", [])) + [
             {"order_id": order["order_id"], "effective": order["virtual_now"], "text": order["request_text"]}]
     m["version"] = version
@@ -371,7 +392,10 @@ async def run_order(order_id: str) -> None:
             try:
                 with ledger.stage(product_id, order_id, run_id, "commit") as st:
                     from week_2_harness import factory as product_factory
-                    product_repo = product_factory.build_product(
+                    # git and GitHub calls block: run them in a thread so the relay keeps
+                    # answering deliveries meanwhile (contract check 60: two endpoint timeouts).
+                    product_repo = await asyncio.to_thread(
+                        product_factory.build_product,
                         product_id=product_id, client=order.get("client_name", ""), kind=kind,
                         order_id=order_id, run_id=run_id, version=version,
                         engine="generic" if generic else "halden",

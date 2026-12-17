@@ -101,3 +101,21 @@ def test_hand_to_person_moves_no_money(monkeypatch):
     w = World()
     status, summary = run(w, {"rules": [], "people": []})
     assert "person" in summary and not [c for c in w.calls if c[0] == "payments_refund"]
+
+
+def test_change_order_post_every_refund_means_approval_first(monkeypatch):
+    """Contract check 60: CK-1 refunded after 'post every refund in #approvals too' went live."""
+    from week_2_harness import pipeline, releases
+    generic_app.save_mold("prod", "1.0.0", {"rules": [], "people": []})
+    monkeypatch.setattr(releases, "get_live_version", lambda pid: "1.0.0")
+    pipeline._build_generic_mold("change", "prod", "1.1.0", {
+        "order_id": "check-change-1", "virtual_now": "2026-01-05T09:02:30Z",
+        "request_text": "From now on, post every refund in #approvals too."}, "run")
+    mold = generic_app.load_mold("prod", "1.1.0")
+    assert generic_app.approval_limit_cents(mold) == 0 and generic_app.approval_channel(mold) == "approvals"
+    monkeypatch.setattr(model, "ask_json", plan(1000))
+    w = World()
+    status, _ = run(w, mold)
+    assert status == "deferred" and not [c for c in w.calls if c[0] == "payments_refund"]
+    ask = [a for t, a in w.calls if t == "teamchat_request_approval"][0]
+    assert ask["channel"] == "approvals" and ask["amount"] == 1000
