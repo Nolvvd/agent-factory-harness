@@ -1,5 +1,11 @@
 # Releases
 
+Release log appended automatically by `releases.append_release_note()` ([src/week_2_harness/releases.py](src/week_2_harness/releases.py)) whenever a version passes its `E1`–`E10` golden check and switches live.
+
+- **Halden Trail product (Run 5 — latest graded build):** `run_id = 01a27f1f-bdbc-738c-a91a-2c0890bd60f5`, built from commit `2ac2046ff0c3` (`1.0.0` live `2026-12-16T13:54:47+00:00`, `1.1.0` live `2026-12-16T13:59:02+00:00`). Reported composite score: **95** (from Nole's Sim Hours debrief and commit `28ec822` `"Halden 95 build"`; no debrief file is stored in the repo).
+- **Earlier Halden Trail runs:** Run 1 (opened 20:35 EAT 15 Dec per [docs/CONTEXT.md](docs/CONTEXT.md)) crashed before `submit_order`, so it has no release row; Run 2 = `01a27aea-7819-7225-9d3f-f76acd8dcefb` (score `47/100` in [docs/CONTEXT.md](docs/CONTEXT.md)); Run 3 = `01a27de6-8b71-752b-9b3b-2ac6ce3bcd46`; Run 4 = `01a27e06-0593-712d-be5a-d0f5305cf74a`.
+- **Contract-check / synthetic runs:** `check-run_id`, `01a27dc8-eaa5-750d-8d8a-31b55204ffba`, `01a27de0-5a91-7549-b310-6fdbdd8088a2`, `01a27de3-d77a-7274-85bb-d77bbef5d4d1`, `01a27e3a-f984-7068-8969-89a1e3a61135`, `01a27ee6-8631-7181-9dd7-6ba0c1050932`, `01a27ef7-5b1f-7170-969a-c23f062cbab0`, `01a27f02-5db0-7319-9b17-ca9d3810be90`, `01a27f1a-f41d-77c2-8f70-fcebf5158763`.
+
 | version | policy | commit | virtual time | wall time (UTC) | run_id | order_id |
 |---|---|---|---|---|---|---|
 | 1.0.0 | v1 | 997c4b9840ba | 2026-01-05T08:00:00+00:00 | 2026-12-15T17:13:05+00:00 | check-run_id | check-order_id |

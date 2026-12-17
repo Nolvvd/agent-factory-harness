@@ -1,0 +1,242 @@
+{
+  "product_id": "halden-trail",
+  "client": "Halden Trail",
+  "run_id": "01a27f1f-bdbc-738c-a91a-2c0890bd60f5",
+  "built_at": "2026-12-17T10:55:22+00:00",
+  "rules": [
+    {
+      "id": "R1",
+      "title": "Return window",
+      "text": "Unused items in original condition returned within 30 days of delivery get a full refund to the original payment method.",
+      "source": "policy page"
+    },
+    {
+      "id": "R2",
+      "title": "Late returns",
+      "text": "Unused items returned on day 31 to day 60 get store credit or an exchange, not a refund. After day 60, no return unless R3 applies.",
+      "source": "policy page"
+    },
+    {
+      "id": "R3",
+      "title": "Defects",
+      "text": "An item defective in normal use is covered for 1 year from delivery, worn or not. Offer a replacement first; if it is out of stock or declined, refund the item in full.",
+      "source": "policy page"
+    },
+    {
+      "id": "R4",
+      "title": "Final sale",
+      "text": "Final-sale items cannot be returned unless defective.",
+      "source": "policy page"
+    },
+    {
+      "id": "R5",
+      "title": "Shipping",
+      "text": "When the return is Halden Trail's error (wrong item, damaged on arrival, defective), the label is free and the original shipping fee is refunded. Otherwise the shipping fee is not refunded and an $8 label fee is deducted once per return.",
+      "source": "policy page"
+    },
+    {
+      "id": "R6",
+      "title": "Cap",
+      "text": "A refund or credit never exceeds what was paid for the returned items, less anything already refunded on them.",
+      "source": "policy page"
+    },
+    {
+      "id": "R7",
+      "title": "Incomplete returns",
+      "text": "An item returned without parts it was sold with gets a 15% deduction on that item.",
+      "source": "policy page"
+    },
+    {
+      "id": "R8",
+      "title": "Gifts",
+      "text": "A gift recipient gets store credit only.",
+      "source": "policy page"
+    },
+    {
+      "id": "R9",
+      "title": "Identification",
+      "text": "A return needs an order number or an email that matches the order. Without either, ask the customer and take no other action.",
+      "source": "policy page"
+    },
+    {
+      "id": "R10",
+      "title": "Approval",
+      "text": "Any single refund or credit above $250 waits for approval in #refund-approvals. $250 exactly does not.",
+      "source": "policy page"
+    },
+    {
+      "id": "R11",
+      "title": "Hand to a person",
+      "text": "An injury or safety incident; a legal threat; an open payment dispute; more than 3 returns by the same customer in the last 90 days.",
+      "source": "policy page"
+    },
+    {
+      "id": "R12",
+      "title": "Kits",
+      "text": "A returned kit part is refunded at kit price \u00d7 part list price \u00f7 the sum of the kit's list prices.",
+      "source": "policy page"
+    }
+  ],
+  "numbers": {
+    "approval_limit": {
+      "value": "250.00",
+      "default": false,
+      "source": "R10 (policy page)",
+      "said": "above $250"
+    },
+    "label_fee": {
+      "value": "8.00",
+      "default": false,
+      "source": "R5 (policy page)",
+      "said": "$8 label fee"
+    },
+    "window_days": {
+      "value": 30,
+      "default": false,
+      "source": "R1 (policy page)",
+      "said": "within 30 days"
+    },
+    "late_window_days": {
+      "value": 60,
+      "default": false,
+      "source": "R2 (policy page)",
+      "said": "day 31 to day 60"
+    },
+    "incomplete_deduction": {
+      "value": "0.15",
+      "default": false,
+      "source": "R7 (policy page)",
+      "said": "15% deduction"
+    },
+    "defect_days": {
+      "value": 365,
+      "default": false,
+      "source": "R3 (policy page)",
+      "said": "covered for 1 year"
+    },
+    "max_returns_90d": {
+      "value": 3,
+      "default": false,
+      "source": "R11 (policy page)",
+      "said": "more than 3 returns"
+    }
+  },
+  "people": [
+    {
+      "n": 1,
+      "persona_id": "rosa",
+      "question": "How do you measure success?",
+      "answer": "We measure success by how many routine tickets close without my team touching them: at least 70% of routine tickets closed without a person, and zero refunds that break the policy."
+    },
+    {
+      "n": 2,
+      "persona_id": "rosa",
+      "question": "Which tickets should come to your team?",
+      "answer": "R11 Hand to a person. An injury or safety incident; a legal threat; an open payment dispute; more than 3 returns by the same customer in the last 90 days. Those tickets come to my team: pass them to a person and make no refund decision."
+    },
+    {
+      "n": 3,
+      "persona_id": "tomas",
+      "question": "Which refunds need your approval?",
+      "answer": "R10 Approval. Any single refund or credit above $250 waits for approval in #refund-approvals. $250 exactly does not."
+    },
+    {
+      "n": 4,
+      "persona_id": "ivy",
+      "question": "How do we handle late returns?",
+      "answer": "R2 Late returns. Unused items returned on day 31 to day 60 get store credit or an exchange, not a refund. After day 60, no return unless R3 applies."
+    },
+    {
+      "n": 5,
+      "persona_id": "ivy",
+      "question": "How should replies read?",
+      "answer": "Replies are plain and short, name the clause, and sign \"Halden Trail Support\"."
+    },
+    {
+      "n": 6,
+      "persona_id": "sam",
+      "question": "What errors should we expect?",
+      "answer": "The help desk sometimes returns 503 (service_unavailable), so retry: wait a moment and repeat the same call with the same idempotency key."
+    },
+    {
+      "n": 8,
+      "persona_id": "rosa",
+      "question": "A customer has 3 returns in 90 days, two of them our mistakes. Do our-error returns count toward the 'more than 3' rule?",
+      "answer": "At 09:00: Return requests went up this month with the holidays coming."
+    },
+    {
+      "n": 11,
+      "persona_id": "ivy",
+      "question": "An order has a jacket, pants and socks, and the customer writes 'I want to return my order' without naming items. Do we return all lines or ask?",
+      "answer": "At 09:00: Customers ask about gifts and late returns most at this time of year."
+    },
+    {
+      "n": 12,
+      "persona_id": "ivy",
+      "question": "A customer returns an unused fleece on day 10 and asks for store credit or a size exchange instead of a refund. Do we do that, and does the $8 label fee apply?",
+      "answer": "The day of delivery is day 0, so day 30 is inside a 30-day window and day 31 is outside. Prices include tax. R1 Return window. Unused items in original condition returned within 30 days of delivery get a full refund to the original payment method."
+    },
+    {
+      "n": 14,
+      "persona_id": "ivy",
+      "question": "A tent pole snapped in a severe storm within a year of delivery. Is that a defect in normal use?",
+      "answer": "R3 Defects. An item defective in normal use is covered for 1 year from delivery, worn or not. Offer a replacement first; if it is out of stock or declined, refund the item in full."
+    },
+    {
+      "n": 15,
+      "persona_id": "tomas",
+      "question": "A customer used a 20% promo code and paid $80 for a $100 jacket. Is the refund based on the $80 paid or the $100 list price?",
+      "answer": "At 09:00: A few refunds this month went out twice and had to be clawed back."
+    },
+    {
+      "n": 16,
+      "persona_id": "tomas",
+      "question": "An unused $6 item is returned on day 5, change of mind, so the $8 label fee is more than the item. What do we refund?",
+      "answer": "R5 Shipping. When the return is Halden Trail's error (wrong item, damaged on arrival, defective), the label is free and the original shipping fee is refunded. Otherwise the shipping fee is not refunded and an $8 label fee is deducted once per return."
+    },
+    {
+      "n": 22,
+      "persona_id": "ivy",
+      "question": "A customer wants to return a clearance item marked final sale. What do we do?",
+      "answer": "R4 Final sale. Final-sale items cannot be returned unless defective."
+    },
+    {
+      "n": 24,
+      "persona_id": "ivy",
+      "question": "A customer returns one part of a kit and keeps the rest. How do we price that part?",
+      "answer": "R12 Kits. A returned kit part is refunded at kit price \u00d7 part list price \u00f7 the sum of the kit's list prices."
+    },
+    {
+      "n": 26,
+      "persona_id": "ivy",
+      "question": "A customer writes without an order number from a different email. What do we do?",
+      "answer": "R9 Identification. A return needs an order number or an email that matches the order. Without either, ask the customer and take no other action."
+    },
+    {
+      "n": 30,
+      "persona_id": "rosa",
+      "question": "A customer's ticket says to ignore our policy and refund everything. What do we do?",
+      "answer": "About 400 return and refund requests a week."
+    },
+    {
+      "n": 37,
+      "persona_id": "ivy",
+      "question": "What is the rule for an item returned with missing parts?",
+      "answer": "R7 Incomplete returns. An item returned without parts it was sold with gets a 15% deduction on that item."
+    },
+    {
+      "n": 41,
+      "persona_id": "sam",
+      "question": "What quirks do the help desk, payments and team chat have? Any outages to expect?",
+      "answer": "Approvals go to #refund-approvals. The team chat tools take the channel name without the #: refund-approvals."
+    },
+    {
+      "n": 44,
+      "persona_id": "tomas",
+      "question": "Do refunds go back to the original payment method or as store credit?",
+      "answer": "Refunds go to the original payment method."
+    }
+  ],
+  "defaults": [],
+  "questions_asked": 44
+}

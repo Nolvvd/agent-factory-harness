@@ -31,8 +31,9 @@ import json
 import logging
 import os
 import re
+from pathlib import Path
 
-from week_2_harness import db, releases
+from week_2_harness import db, ledger, mold, releases
 from week_2_harness.refund_desk.golden import health_check
 from week_2_harness.world import WorldClient
 
@@ -264,11 +265,22 @@ async def run_order(order_id: str) -> None:
                 factory = open_factory_world(order["world"])
                 if factory is not None:
                     try:
-                        async with factory as world:
-                            discovery_note = await discover(world, run_id)
+                        with ledger.stage(product_id, order_id, run_id, "discovery") as st:
+                            async with factory as world:
+                                discovery_note = await discover(world, run_id)
+                            st["artifact"] = f"data/discovery/{run_id}/answers.json"
                     except Exception as exc:  # noqa: BLE001 - discovery never blocks the build
                         discovery_note = f"discovery failed ({type(exc).__name__})"
                     log.info("discovery for %s: %s", order_id, discovery_note)
+                    try:
+                        with ledger.stage(product_id, order_id, run_id, "mold") as st:
+                            folder = discovery_dir(run_id)
+                            m = mold.build_mold(folder, product_id, order.get("client_name", ""), run_id)
+                            mold.write_conversation(folder, run_id, Path("conversations"))
+                            st["artifact"] = f"data/discovery/{run_id}/mold.json"
+                            st["result"] = f"{len(m['rules'])} rules, defaults: {m['defaults'] or 'none'}"
+                    except Exception:  # noqa: BLE001 - the mold never blocks the build
+                        log.exception("mold for %s failed", order_id)
 
             # building
             version = "1.0.0" if kind == "new_product" else releases.next_version(product_id)
