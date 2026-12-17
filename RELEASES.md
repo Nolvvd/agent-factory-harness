@@ -38,3 +38,7 @@ Release log appended automatically by `releases.append_release_note()` ([src/wee
 | 1.1.0 | v2-holiday | 2ac2046ff0c3 | 2026-12-14T20:00:00Z | 2026-12-16T13:59:02+00:00 | 01a27f1f-bdbc-738c-a91a-2c0890bd60f5 | halden-change-1 |
 | 1.0.0 | generic | 54867e86d60c | 2026-01-05T09:00:00Z | 2026-12-17T14:47:29+00:00 | 01a28478-0c7b-764c-a42d-ac82cfabaae3 | check-order-1 |
 | 1.1.0 | generic | f7db60284030 | 2026-01-05T09:02:30Z | 2026-12-17T14:47:52+00:00 | 01a28478-0c7b-764c-a42d-ac82cfabaae3 | check-change-1 |
+| 1.0.0 | generic | 1f08ba4dc34d | 2026-01-05T09:00:00Z | 2026-12-17T15:25:56+00:00 | 01a2849b-a336-7064-9139-36e64c3ccdc4 | check-order-1 |
+| 1.1.0 | generic | b684c227e6c9 | 2026-01-05T09:02:30Z | 2026-12-17T15:26:15+00:00 | 01a2849b-a336-7064-9139-36e64c3ccdc4 | check-change-1 |
+| 1.0.0 | generic | ec5f11292997 | 2026-01-05T09:00:00Z | 2026-12-17T15:35:09+00:00 | 01a284a3-d0d8-77c5-b36a-67c72fd79815 | check-order-1 |
+| 1.1.0 | generic | 0afd879a33e1 | 2026-01-05T09:02:30Z | 2026-12-17T15:35:43+00:00 | 01a284a3-d0d8-77c5-b36a-67c72fd79815 | check-change-1 |

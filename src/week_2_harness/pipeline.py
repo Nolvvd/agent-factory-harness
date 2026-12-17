@@ -182,6 +182,16 @@ def check_policy_numbers(policy_text: str) -> list[str]:
     return [label for label, needles in POLICY_NUMBERS.items() if not any(n in t for n in needles)]
 
 
+def _near_repeat(text: str, earlier: set) -> bool:
+    """Same answer again, or one sharing 80% of its words with an earlier one."""
+    words = set(re.findall(r"[a-z0-9$%]+", (text or "").lower()))
+    for e in earlier:
+        other = set(re.findall(r"[a-z0-9$%]+", e.lower()))
+        if words and other and len(words & other) / max(len(words), len(other)) >= 0.8:
+            return True
+    return text in earlier
+
+
 async def discover(world, run_id: str) -> str:
     """Phase 1: view, ask the people, read the policy page, save the tool schemas. Returns a note."""
     folder = discovery_dir(run_id)
@@ -227,11 +237,13 @@ async def discover(world, run_id: str) -> str:
         pid = people.get(who, who)
         if known and pid not in known:
             continue                                    # this world has no such person
+        if unseen and repeats.get(pid, 0) >= 2:
+            continue                                    # 2 repeated answers: this person has said all they will
 
         try:
             a = await world.ask_person(pid, question)
             text = _text(a)
-            repeats[pid] = repeats.get(pid, 0) + (1 if text in seen.setdefault(pid, set()) else 0)
+            repeats[pid] = repeats.get(pid, 0) + (1 if _near_repeat(text, seen.setdefault(pid, set())) else 0)
             seen[pid].add(text)
             answers.append({"persona_id": pid, "question": question, "answer": text})
         except Exception as exc:  # noqa: BLE001

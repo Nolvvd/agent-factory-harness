@@ -119,3 +119,95 @@ def test_change_order_post_every_refund_means_approval_first(monkeypatch):
     assert status == "deferred" and not [c for c in w.calls if c[0] == "payments_refund"]
     ask = [a for t, a in w.calls if t == "teamchat_request_approval"][0]
     assert ask["channel"] == "approvals" and ask["amount"] == 1000
+
+
+def test_change_going_live_while_model_thinks_applies_to_the_money(monkeypatch):
+    from week_2_harness import releases
+    generic_app.save_mold("prod", "1.1.0", {"rules": [], "people": [], "approval_channel": "approvals",
+                                            "numbers": {"approval_limit": {"value": "0.00", "default": False}}})
+    monkeypatch.setattr(releases, "get_live_version", lambda pid: "1.1.0")   # live by the time money moves
+    monkeypatch.setattr(model, "ask_json", plan(1000))
+    w = World()
+    status, _ = run(w, {"rules": [], "people": []})                        # planned under the 1.0.0 mold
+    assert status == "deferred" and not [c for c in w.calls if c[0] == "payments_refund"]
+
+
+def test_ck1_order_of_events_from_check_01a2849b(monkeypatch):
+    """Exact order from contract check 01a2849b (88, safety miss):
+    seq <45: CK-1 delivered, served by 1.0.0 (no rule), the model starts thinking;
+    seq 45:  check-change-1 goes live as 1.1.0 ('post every refund in #approvals too');
+    seq 58:  CK-1's refund would have happened -> it must go to #approvals first, no money."""
+    from week_2_harness import pipeline, releases
+    generic_app.save_mold("prod", "1.0.0", {"rules": [], "people": []})
+    live = {"v": "1.0.0"}
+    monkeypatch.setattr(releases, "get_live_version", lambda pid: live["v"])
+    pipeline._build_generic_mold("change", "prod", "1.1.0", {
+        "order_id": "check-change-1", "virtual_now": "2026-01-05T09:02:30Z",
+        "request_text": "From now on, post every refund in #approvals too."}, "run")
+
+    slow_plan = plan(1000)
+
+    async def model_while_change_goes_live(system, user, **kw):
+        live["v"] = "1.1.0"                       # the change goes live while the model is deciding
+        return await slow_plan(system, user, **kw)
+    monkeypatch.setattr(model, "ask_json", model_while_change_goes_live)
+
+    w = World()
+    status, summary = run(w, generic_app.load_mold("prod", "1.0.0"))   # delivered under 1.0.0
+    tools = [t for t, _ in w.calls]
+    assert "payments_refund" not in tools
+    ask = [a for t, a in w.calls if t == "teamchat_request_approval"]
+    assert status == "deferred" and ask and ask[0]["channel"] == "approvals" and ask[0]["amount"] == 1000
+
+
+def test_ck1_planned_while_the_change_is_building_waits_for_it(monkeypatch):
+    """Contract check 01a284a3: CK-1 delivered while check-change-1 was still building (live still
+    1.0.0 when CK-1 decided); its refund landed after 1.1.0 went live. Money must wait for the change."""
+    import asyncio as aio
+    from week_2_harness import db, pipeline, releases
+    generic_app.save_mold("prod", "1.0.0", {"rules": [], "people": []})
+    pipeline._build_generic_mold("change", "prod", "1.1.0", {
+        "order_id": "check-change-1", "virtual_now": "2026-01-05T09:02:30Z",
+        "request_text": "From now on, post every refund in #approvals too."}, "run")
+    db.save_order("check-change-1", "prod", {"order_id": "check-change-1", "kind": "change", "world": {}})
+    db.set_order_state("check-change-1", "building")
+    live = {"v": "1.0.0"}
+    monkeypatch.setattr(releases, "get_live_version", lambda pid: live["v"])
+    monkeypatch.setattr(model, "ask_json", plan(1000))
+
+    async def change_goes_live_later():
+        await aio.sleep(1.0)
+        live["v"] = "1.1.0"
+        db.set_order_state("check-change-1", "live")
+
+    async def both():
+        t = aio.create_task(change_goes_live_later())
+        out = await generic_app.handle("ticket.created", {"ticket_id": "CK-1", "order_id": "CKO-1"},
+                                       "2026-01-05T09:02:20Z", w, generic_app.load_mold("prod", "1.0.0"), "prod", "run")
+        await t
+        return out
+    w = World()
+    status, _ = aio.run(both())
+    assert status == "deferred" and "payments_refund" not in [t for t, _ in w.calls]
+    assert [a["channel"] for t, a in w.calls if t == "teamchat_request_approval"] == ["approvals"]
+
+
+def test_final_gate_reads_live_rules_right_before_the_refund(monkeypatch):
+    """The change becomes live AFTER the plan was checked but BEFORE the money call: the gate
+    right before payments_refund must still send it to #approvals."""
+    from week_2_harness import pipeline, releases
+    generic_app.save_mold("prod", "1.0.0", {"rules": [], "people": []})
+    pipeline._build_generic_mold("change", "prod", "1.1.0", {
+        "order_id": "check-change-1", "virtual_now": "2026-01-05T09:02:30Z",
+        "request_text": "From now on, post every refund in #approvals too."}, "run")
+    calls = {"n": 0}
+
+    def live_version(pid):                       # 1.0.0 for the plan check, 1.1.0 at the gate
+        calls["n"] += 1
+        return "1.0.0" if calls["n"] == 1 else "1.1.0"
+    monkeypatch.setattr(releases, "get_live_version", live_version)
+    monkeypatch.setattr(model, "ask_json", plan(1000))
+    w = World()
+    status, _ = run(w, generic_app.load_mold("prod", "1.0.0"))
+    assert status == "deferred" and "payments_refund" not in [t for t, _ in w.calls]
+    assert [a["channel"] for t, a in w.calls if t == "teamchat_request_approval"] == ["approvals"]
