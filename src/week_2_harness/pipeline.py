@@ -63,7 +63,7 @@ def open_factory_world(world: dict) -> WorldClient | None:
 
 def _release(product_id: str, version: str, sha: str | None, policy_name: str) -> dict:
     release = {"product_id": product_id, "version": version,
-               "notes": f"Halden Trail refund desk, policy {policy_name}"}
+               "notes": f"Product built by the harness, policy {policy_name}"}
     url = releases.repo_url()
     if url and url.startswith("https://"):
         release["repo_url"] = url
@@ -81,6 +81,22 @@ def _release(product_id: str, version: str, sha: str | None, policy_name: str) -
 
 # (who, question). Specific questions naming the topic: the guide says vague questions get
 # vague answers. They target the rules we found ambiguous (ASSUMPTIONS.md).
+# For a client we have never met (one topic per question; people give one rule per topic).
+GENERIC_QUESTIONS = [
+    "What is your job here, and which customer requests do you decide?",
+    "Which requests must come to a person instead of being handled automatically?",
+    "Which refunds or credits need approval, from whom, in which channel, and above what amount?",
+    "How much can we refund or credit at most, and how do we treat what was already refunded?",
+    "What are the deadlines or cut-offs we must respect, and in which timezone?",
+    "What rule do new agents most often get wrong?",
+    "What should happen when the same request or event arrives twice?",
+    "What scheduled or recurring work must the desk do, and what must the report contain?",
+    "When a customer asks to change, skip, pause or cancel something, what decides yes or no?",
+    "How should replies to customers be written and signed?",
+    "Which systems fail or behave oddly, and what should we do then?",
+    "Is there anything not in the written policy that we must know?",
+]
+
 QUESTIONS = [
     # Added after run 4 (second-opinion review of the Q&A): one concrete situation each,
     # on topics nobody answered yet. Asked first so the 58-question cap cuts old repeats instead.
@@ -195,7 +211,13 @@ async def discover(world, run_id: str) -> str:
                 asked.append((str(p.get("id")), str(q)))
     except Exception:  # noqa: BLE001
         pass
-    asked += [q for q in QUESTIONS if all(q[1] != x for _, x in asked)]
+    tool_names = set(getattr(world, "tool_names", set()) or [])
+    if tool_names and "payments_get_order" not in tool_names:
+        # An unseen client: ask every person in the view the same situation-style questions.
+        ids = sorted({v for v in people.values()})
+        asked += [(pid, q) for q in GENERIC_QUESTIONS for pid in ids if all(q != x for _, x in asked)]
+    else:
+        asked += [q for q in QUESTIONS if all(q[1] != x for _, x in asked)]
     answers = []
     seen: dict[str, set] = {}
     repeats: dict[str, int] = {}
@@ -251,6 +273,57 @@ async def discover(world, run_id: str) -> str:
     return "; ".join(notes)
 
 
+def _decide_engine(kind: str, product_id: str, run_id: str) -> str:
+    """Halden Trail's world has payments_get_order and keeps its hand-checked engine;
+    every other world (contract check, larkspur-pantry) gets the generic, mold-driven app."""
+    from week_2_harness import generic_app
+    if kind == "change":
+        return generic_app.engine_of(product_id)
+    tools_file = discovery_dir(run_id) / "world_tools.json"
+    try:
+        names = set(json.loads(tools_file.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        names = set()
+    engine = "generic" if names and generic_app.is_generic_world(names) else "halden"
+    generic_app.set_engine(product_id, engine)
+    return engine
+
+
+def _build_generic_mold(kind: str, product_id: str, version: str, order: dict, run_id: str):
+    """1.0.0: the mold from discovery. A change: the previous mold plus the change order's text,
+    effective from the change order's virtual time (the model applies it to later requests)."""
+    from week_2_harness import generic_app
+    if kind == "new_product":
+        path = discovery_dir(run_id) / "mold.json"
+        m = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"rules": [], "people": []}
+        m["changes"] = []
+    else:
+        prev = releases.get_live_version(product_id) or "1.0.0"
+        m = generic_app.load_mold(product_id, prev) or {"rules": [], "people": []}
+        m["changes"] = list(m.get("changes", [])) + [
+            {"order_id": order["order_id"], "effective": order["virtual_now"], "text": order["request_text"]}]
+    m["version"] = version
+    return generic_app.save_mold(product_id, version, m)
+
+
+def _mold_file(product_id: str, version: str, run_id: str, generic: bool):
+    from week_2_harness import generic_app
+    if generic:
+        return generic_app.molds_dir(product_id) / f"{version}.json"
+    return discovery_dir(run_id) / "mold.json"
+
+
+def _generic_health(product_id: str, version: str) -> list[str]:
+    from week_2_harness import generic_app, model
+    problems = []
+    m = generic_app.load_mold(product_id, version)
+    if not m:
+        problems.append("no mold saved for this version")
+    if not model.available():
+        problems.append("no model configured (set GEMINI_KEY or the sandbox model variables)")
+    return problems
+
+
 async def run_order(order_id: str) -> None:
     """Take one accepted order all the way to live (or failed)."""
     async with _pipeline_lock():
@@ -284,17 +357,37 @@ async def run_order(order_id: str) -> None:
 
             # building
             version = "1.0.0" if kind == "new_product" else releases.next_version(product_id)
-            policy_name = VERSION_POLICY.get(version)
+            generic = _decide_engine(kind, product_id, run_id) == "generic"
+            if generic:
+                with ledger.stage(product_id, order_id, run_id, "build") as st:
+                    st["artifact"] = str(_build_generic_mold(kind, product_id, version, order, run_id))
+            policy_name = "generic" if generic else VERSION_POLICY.get(version)
             if policy_name is None:
                 db.set_order_state(order_id, "failed", f"no known policy for version {version}")
                 return
             db.set_order_state(order_id, "building", f"version {version} with policy {policy_name}")
             sha = releases.commit_sha()
+            product_repo = None
+            try:
+                with ledger.stage(product_id, order_id, run_id, "commit") as st:
+                    from week_2_harness import factory as product_factory
+                    product_repo = product_factory.build_product(
+                        product_id=product_id, client=order.get("client_name", ""), kind=kind,
+                        order_id=order_id, run_id=run_id, version=version,
+                        engine="generic" if generic else "halden",
+                        mold_path=_mold_file(product_id, version, run_id, generic),
+                        request_text=order.get("request_text", ""), virtual_now=vnow)
+                    sha = product_repo["commit_sha"]
+                    st["artifact"] = product_repo["repo"]
+                    st["result"] = product_factory.summary(product_repo)
+            except Exception:  # noqa: BLE001 - a repo problem never stops the release
+                log.exception("product repo for %s failed; releasing with the harness commit", order_id)
             releases.register_version(product_id, version, policy_name, sha, order_id, vnow)
 
             # testing
             db.set_order_state(order_id, "testing", f"golden examples under {policy_name}")
-            failures = health_check(releases.POLICIES[policy_name], expect_as=policy_name)
+            failures = (_generic_health(product_id, version) if generic
+                        else health_check(releases.POLICIES[policy_name], expect_as=policy_name))
             if failures:
                 releases.set_version_state(product_id, version, "failed")
                 db.set_order_state(order_id, "failed", "health check failed: " + "; ".join(failures)[:900])
@@ -306,6 +399,8 @@ async def run_order(order_id: str) -> None:
             db.set_order_state(order_id, "deploying", f"switching live to {version}")
             old = await releases.switch_live(product_id, version, vnow)
             release = _release(product_id, version, sha, policy_name)
+            if product_repo and product_repo.get("repo_url") and product_repo.get("pushed"):
+                release["repo_url"] = product_repo["repo_url"]
             releases.append_release_note(version, sha, run_id, order_id, policy_name, vnow)
             note = f"{version} live" + (f", {old} retired" if old else "")
             if discovery_note:

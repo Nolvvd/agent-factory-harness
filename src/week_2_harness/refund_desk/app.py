@@ -521,10 +521,14 @@ async def approval_decided(data: dict, world) -> tuple[str, str]:
         return "handled", f"no pending approval matches {approval_id or 'this event'}: nothing done"
     p = pending["data"]
     ticket_id = p["ticket_id"]
-    key = lambda action: idem_key(ticket_id, p["line_key"], action)  # noqa: E731
+    key = lambda action: idem_key(ticket_id, p.get("line_key"), action)  # noqa: E731
 
     if pending["state"] != "pending":
         status, summary = "handled", f"approval already {pending['state']}"
+    elif p.get("engine") == "generic" and decision in ("approved", "rejected"):
+        from week_2_harness import generic_app
+        status, summary = await generic_app.finish_approval(p, decision, world)
+        db.set_approval_state(pending["approval_key"], decision)
     elif decision == "approved":
         # The amount and keys stored at decision time: a policy switch or a retry changes nothing.
         await _pay(world, p["order_number"], p["lines"], p["action"], Decimal(p["amount"]),

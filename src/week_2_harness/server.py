@@ -17,6 +17,7 @@ from mcp.server.mcpserver import MCPServer  # mcp 2.x: FastMCP was renamed MCPSe
 from mcp.server.transport_security import TransportSecuritySettings
 
 from week_2_harness import db, pipeline, releases
+from week_2_harness import generic_app
 from week_2_harness.refund_desk.app import handle_delivery, sweep_pending_approvals
 from week_2_harness.webhooks import webhook_endpoint
 from week_2_harness.world import WorldClient
@@ -176,7 +177,8 @@ async def deliver(
     served_by = snap.version if snap else "0.0.0"
     order = db.latest_order_for_product(product_id)
 
-    if kind.startswith("schedule."):
+    generic = order is not None and generic_app.engine_of(product_id) == "generic"
+    if kind.startswith("schedule.") and not generic:
         status, summary = await handle_delivery(kind, payload, virtual_now, None, None)
     elif order is None:
         status, summary = "rejected", f"unknown product_id {product_id!r}"
@@ -188,6 +190,10 @@ async def deliver(
         try:
             async def work():
                 async with open_world(order["payload"]["world"]) as world:
+                    if generic:
+                        return await generic_app.handle(kind, payload, virtual_now, world,
+                                                        generic_app.load_mold(product_id, snap.version),
+                                                        product_id, order["payload"].get("run_id", ""))
                     out = await handle_delivery(kind, payload, virtual_now, world, snap.policy_for)
                     try:                    # finish any approval whose webhook we missed
                         await sweep_pending_approvals(world)

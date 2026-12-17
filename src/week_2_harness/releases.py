@@ -136,7 +136,7 @@ def snapshot(product_id: str) -> Snapshot | None:
     history = []
     for v in get_versions(product_id):
         if v["live_since_virtual"]:
-            history.append((parse_time(v["live_since_virtual"]), POLICIES[v["policy_name"]]))
+            history.append((parse_time(v["live_since_virtual"]), POLICIES.get(v["policy_name"], POLICY_V1)))
         if v["version"] == live:
             break
     history.sort(key=lambda h: h[0])
