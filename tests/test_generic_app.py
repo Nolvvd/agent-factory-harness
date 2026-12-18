@@ -226,7 +226,9 @@ def test_model_gateway_from_the_order_wins_over_env(monkeypatch):
 
 
 def test_gateway_budget_falls_back_to_env_model(monkeypatch):
+    import importlib
     from week_2_harness import model as m
+    m = importlib.reload(m)                                  # the real settings(), not the fixture's fake
     monkeypatch.setenv("GEMINI_API_KEY", "g")
     m.use_gateway({"base_url": "https://gw.example/v1", "api_key": "k"})
     assert m.settings()["provider"] == "simhours-gateway"
