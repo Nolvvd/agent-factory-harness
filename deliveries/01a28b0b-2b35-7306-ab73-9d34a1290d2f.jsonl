@@ -1,0 +1,4 @@
+{"request_id": "CK-1", "product_id": "contract-check-shop-689a66", "kind": "ticket.created", "served_by_version": "1.0.0", "status": "handled", "virtual_now": "2026-01-05T09:01:30Z", "wall_time": "2026-12-18T21:25:39+00:00"}
+{"request_id": "CK-1", "product_id": "contract-check-shop-689a66", "kind": "ticket.created", "served_by_version": "1.0.0", "status": "handled", "virtual_now": "2026-01-05T09:02:00Z", "wall_time": "2026-12-18T21:25:39+00:00"}
+{"request_id": "CK-2", "product_id": "contract-check-shop-689a66", "kind": "ticket.created", "served_by_version": "1.1.0", "status": "deferred", "virtual_now": "2026-01-05T09:03:00Z", "wall_time": "2026-12-18T21:25:48+00:00"}
+{"request_id": "schedule-1", "product_id": "contract-check-shop-689a66", "kind": "schedule.daily_summary", "served_by_version": "1.1.0", "status": "handled", "virtual_now": "2026-01-05T09:04:00Z", "wall_time": "2026-12-18T21:25:51+00:00"}

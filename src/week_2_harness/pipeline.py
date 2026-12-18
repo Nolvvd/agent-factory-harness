@@ -45,6 +45,10 @@ VERSION_POLICY = {"1.0.0": "v1", "1.1.0": "v2-holiday"}
 _locks: dict[asyncio.AbstractEventLoop, asyncio.Lock] = {}
 
 
+TELL_ATTEMPTS = 4
+TELL_BACKOFF_S = 2.0
+
+
 def _pipeline_lock() -> asyncio.Lock:
     """Pipelines run one at a time, so two orders cannot both build "the next version"."""
     return _locks.setdefault(asyncio.get_running_loop(), asyncio.Lock())
@@ -473,19 +477,31 @@ async def run_order(order_id: str) -> None:
             if factory is None:
                 log.info("order %s: synthetic world, not calling Sim Hours", order_id)
                 return
-            try:
-                async with factory as world:
-                    if kind == "new_product":
-                        await world.mark_build_complete(order_id, release)
-                        log.info("mark_build_complete sent for order %s version %s", order_id, version)
-                    else:
-                        await world.report_change_live(order_id, version, release.get("commit_sha"),
-                                                       release.get("endpoints"))
-                        log.info("report_change_live sent for order %s version %s", order_id, version)
-            except Exception as exc:  # noqa: BLE001
-                log.exception("telling Sim Hours failed for order %s: %s", order_id, type(exc).__name__)
-                db.set_order_state(order_id, "live",
-                                   f"{note}; telling Sim Hours failed ({type(exc).__name__})")
+            # Contract check 01a28b0b: this one call failed once (WorldError) and nothing retried it.
+            # Without it acceptance never starts / the change is never credited, so retry it
+            # (fresh connection each time) unless the run itself has ended.
+            for attempt in range(TELL_ATTEMPTS):
+                if attempt:
+                    factory = open_factory_world(order["world"])
+                try:
+                    async with factory as world:
+                        if kind == "new_product":
+                            await world.mark_build_complete(order_id, release)
+                            log.info("mark_build_complete sent for order %s version %s", order_id, version)
+                        else:
+                            await world.report_change_live(order_id, version, release.get("commit_sha"),
+                                                           release.get("endpoints"))
+                            log.info("report_change_live sent for order %s version %s", order_id, version)
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    final = attempt == TELL_ATTEMPTS - 1 or "run_ended" in str(exc)
+                    log.warning("telling Sim Hours failed for order %s (attempt %d): %s %s", order_id,
+                                attempt + 1, type(exc).__name__, str(exc)[:200])
+                    if final:
+                        db.set_order_state(order_id, "live",
+                                           f"{note}; telling Sim Hours failed ({type(exc).__name__})")
+                        break
+                    await asyncio.sleep(TELL_BACKOFF_S * (attempt + 1))
         except Exception as exc:  # noqa: BLE001
             log.exception("order %s failed: %s", order_id, type(exc).__name__)
             db.set_order_state(order_id, "failed", f"pipeline error: {type(exc).__name__}")

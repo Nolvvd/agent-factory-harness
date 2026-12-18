@@ -1,0 +1,4 @@
+{"request_id": "CK-1", "product_id": "contract-check-shop-faf1db", "kind": "ticket.created", "served_by_version": "1.0.0", "status": "deferred", "virtual_now": "2026-01-05T09:01:30Z", "wall_time": "2026-12-18T21:02:07+00:00"}
+{"request_id": "CK-1", "product_id": "contract-check-shop-faf1db", "kind": "ticket.created", "served_by_version": "1.0.0", "status": "deferred", "virtual_now": "2026-01-05T09:02:00Z", "wall_time": "2026-12-18T21:02:10+00:00"}
+{"request_id": "CK-2", "product_id": "contract-check-shop-faf1db", "kind": "ticket.created", "served_by_version": "1.1.0", "status": "deferred", "virtual_now": "2026-01-05T09:04:00Z", "wall_time": "2026-12-18T21:02:23+00:00"}
+{"request_id": "schedule-1", "product_id": "contract-check-shop-faf1db", "kind": "schedule.daily_summary", "served_by_version": "1.1.0", "status": "deferred", "virtual_now": "2026-01-05T09:04:00Z", "wall_time": "2026-12-18T21:02:25+00:00"}

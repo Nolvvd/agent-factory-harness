@@ -125,6 +125,9 @@ def _capture(tool: str, args: dict, data: Any) -> None:
         pass
 
 
+CONNECT_TIMEOUT_S = 15.0
+
+
 class WorldClient:
     def __init__(self, mcp_url: str, token: str):
         self.mcp_url = mcp_url
@@ -140,6 +143,29 @@ class WorldClient:
     # ---------- connection ----------
 
     async def connect(self) -> "WorldClient":
+        """Open the MCP session. Sim Hours sometimes HANGS on initialize (contract check 01a28af5:
+        every delivery stalled forever and did nothing). Each attempt gets CONNECT_TIMEOUT_S;
+        a hung attempt is closed and retried, up to 4 attempts."""
+        last = None
+        for attempt in range(4):
+            try:
+                return await asyncio.wait_for(self._connect_once(), timeout=CONNECT_TIMEOUT_S)
+            except (asyncio.TimeoutError, OSError) as exc:
+                last = exc
+                log.warning("world connect attempt %d failed (%s); retrying", attempt + 1, type(exc).__name__)
+                await self._close_quietly()
+                await asyncio.sleep(1.5 * (attempt + 1))
+        raise WorldError(f"world connect failed after 4 attempts ({type(last).__name__})")
+
+    async def _close_quietly(self) -> None:
+        stack, self._stack, self._session = self._stack, None, None
+        if stack is not None:
+            try:
+                await asyncio.wait_for(stack.aclose(), timeout=5)
+            except BaseException:  # noqa: BLE001 - a hung transport must not block the retry
+                pass
+
+    async def _connect_once(self) -> "WorldClient":
         from mcp import ClientSession
         from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 

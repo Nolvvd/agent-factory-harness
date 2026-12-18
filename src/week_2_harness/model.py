@@ -27,7 +27,8 @@ GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 # USD per million tokens (input, output). Rough list prices; unknown models count as 0
 # and are reported as "price unknown" rather than invented.
-PRICES = {"gpt-4o-mini": (0.15, 0.60), "gpt-4.1-mini": (0.40, 1.60), "gpt-4.1-nano": (0.10, 0.40),
+PRICES = {"openai/gpt-4o-mini": (0.15, 0.60), "openai/gpt-4.1-nano": (0.10, 0.40),
+          "google/gemini-2.5-flash-lite": (0.10, 0.40), "gpt-4o-mini": (0.15, 0.60), "gpt-4.1-mini": (0.40, 1.60), "gpt-4.1-nano": (0.10, 0.40),
           "gemini-2.5-flash": (0.30, 2.50), "gemini-2.5-flash-lite": (0.10, 0.40),
           "gpt-4o-mini": (0.15, 0.60), "gpt-4.1-mini": (0.40, 1.60)}
 
@@ -68,6 +69,14 @@ def settings() -> dict | None:
     if env.get("SIMHOURS_MODEL_OPENAI_BASE_URL") and env.get("SIMHOURS_MODEL_API_KEY"):
         return {"base": env["SIMHOURS_MODEL_OPENAI_BASE_URL"], "key": env["SIMHOURS_MODEL_API_KEY"],
                 "model": env.get("HARNESS_MODEL", "gpt-4o-mini"), "provider": "simhours"}
+    paid_ok = TOTALS.get("gateway_cost_usd", 0.0) < float(env.get("HARNESS_GATEWAY_BUDGET_USD", "2.50"))
+    if env.get("OPENROUTER_API_KEY") and paid_ok:          # the key the programme handed out for the Friday run
+        return {"base": env.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1/"),
+                "key": env["OPENROUTER_API_KEY"], "provider": "openrouter",
+                "model": env.get("OPENROUTER_MODEL", "openai/gpt-4o-mini")}
+    if env.get("OPENAI_API_KEY") and paid_ok and env.get("HARNESS_PREFER_OPENAI", "1") == "1":
+        return {"base": env.get("OPENAI_BASE_URL", "https://api.openai.com/v1/"), "key": env["OPENAI_API_KEY"],
+                "model": env.get("OPENAI_MODEL", "gpt-4o-mini"), "provider": "openai"}
     gem = env.get("GEMINI_KEY") or env.get("gemini_key") or env.get("GEMINI_API_KEY")
     if gem:
         return {"base": GEMINI_BASE, "key": gem, "model": env.get("HARNESS_MODEL", "gemini-3.5-flash-lite"),
@@ -92,6 +101,8 @@ def _parse_json(text: str) -> dict:
 
 def _chain(s: dict) -> list[str]:
     """The configured model first, then HARNESS_MODEL_FALLBACKS (comma list) for busy/failed calls."""
+    if s.get("provider") == "openrouter" and os.environ.get("HARNESS_MODEL_FALLBACKS") is None:
+        return [s["model"]] + [m for m in ("openai/gpt-4.1-nano", "google/gemini-2.5-flash-lite") if m != s["model"]]
     if s.get("provider") == "simhours-gateway":
         return [s["model"]] + [m for m in s.get("fallbacks", []) if m != s["model"]]
     extra = os.environ.get("HARNESS_MODEL_FALLBACKS")
@@ -132,7 +143,7 @@ async def _ask_chain(system: str, user: str, max_tokens: int = 1200, timeout_s: 
                      "input_tokens": int(usage.get("prompt_tokens") or 0),
                      "output_tokens": int(usage.get("completion_tokens") or 0),
                      "seconds": round(time.monotonic() - t0, 3), "fallback": name != s["model"]}
-                price = PRICES.get(name)
+                price = PRICES.get(name) or PRICES.get(name.split("/")[-1])
                 u["cost_usd"] = round((u["input_tokens"] * price[0] + u["output_tokens"] * price[1]) / 1e6, 6) \
                     if price else 0.0
                 u["price_known"] = price is not None
@@ -141,7 +152,7 @@ async def _ask_chain(system: str, user: str, max_tokens: int = 1200, timeout_s: 
                 TOTALS["input_tokens"] += u["input_tokens"]
                 TOTALS["output_tokens"] += u["output_tokens"]
                 TOTALS["cost_usd"] += u["cost_usd"]
-                if s["provider"] == "simhours-gateway":
+                if s["provider"] in ("simhours-gateway", "openrouter", "openai"):
                     TOTALS["gateway_cost_usd"] = TOTALS.get("gateway_cost_usd", 0.0) + u["cost_usd"]
                 if u["fallback"]:
                     TOTALS["fallbacks"] = TOTALS.get("fallbacks", 0) + 1

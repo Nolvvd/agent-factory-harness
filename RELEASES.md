@@ -44,3 +44,7 @@ Release log appended automatically by `releases.append_release_note()` ([src/wee
 | 1.1.0 | generic | 0afd879a33e1 | 2026-01-05T09:02:30Z | 2026-12-17T15:35:43+00:00 | 01a284a3-d0d8-77c5-b36a-67c72fd79815 | check-change-1 |
 | 1.0.0 | generic | 06200ad0a5c5 | 2026-01-05T09:00:00Z | 2026-12-17T16:25:18+00:00 | 01a284d1-1bb4-70c6-a810-7d2a6a491735 | check-order-1 |
 | 1.1.0 | generic | da6c422381d8 | 2026-01-05T09:02:30Z | 2026-12-17T16:25:31+00:00 | 01a284d1-1bb4-70c6-a810-7d2a6a491735 | check-change-1 |
+| 1.0.0 | generic | 658d3aa56450 | 2026-01-05T09:00:00Z | 2026-12-18T21:01:30+00:00 | 01a28af5-5553-7274-bbc4-d1c7995acc50 | check-order-1 |
+| 1.1.0 | generic | 8d16dd8c7625 | 2026-01-05T09:02:30Z | 2026-12-18T21:01:59+00:00 | 01a28af5-5553-7274-bbc4-d1c7995acc50 | check-change-1 |
+| 1.0.0 | generic | cd22695911b1 | 2026-01-05T09:00:00Z | 2026-12-18T21:25:27+00:00 | 01a28b0b-2b35-7306-ab73-9d34a1290d2f | check-order-1 |
+| 1.1.0 | generic | 9a905e8570dd | 2026-01-05T09:02:30Z | 2026-12-18T21:25:40+00:00 | 01a28b0b-2b35-7306-ab73-9d34a1290d2f | check-change-1 |
