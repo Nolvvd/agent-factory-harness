@@ -191,6 +191,8 @@ async def deliver(
             async def work():
                 async with open_world(order["payload"]["world"]) as world:
                     if generic:
+                        from week_2_harness import model as _model
+                        _model.use_gateway(order["payload"].get("model_gateway"))
                         return await generic_app.handle(kind, payload, virtual_now, world,
                                                         generic_app.load_mold(product_id, snap.version),
                                                         product_id, order["payload"].get("run_id", ""))

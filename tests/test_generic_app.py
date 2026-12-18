@@ -211,3 +211,26 @@ def test_final_gate_reads_live_rules_right_before_the_refund(monkeypatch):
     status, _ = run(w, generic_app.load_mold("prod", "1.0.0"))
     assert status == "deferred" and "payments_refund" not in [t for t, _ in w.calls]
     assert [a["channel"] for t, a in w.calls if t == "teamchat_request_approval"] == ["approvals"]
+
+
+def test_model_gateway_from_the_order_wins_over_env(monkeypatch):
+    import importlib
+    from week_2_harness import model as m
+    m = importlib.reload(m)
+    assert m.use_gateway(None) is False
+    assert m.use_gateway({"base_url": "https://gw.example/v1", "api_key": "k", "models": ["gpt-4o-mini", "gpt-4.1-nano"]})
+    s = m.settings()
+    assert s["provider"] == "simhours-gateway" and s["model"] == "gpt-4o-mini"
+    assert m._chain(s) == ["gpt-4o-mini", "gpt-4.1-nano"]
+    m._GATEWAY = None
+
+
+def test_gateway_budget_falls_back_to_env_model(monkeypatch):
+    from week_2_harness import model as m
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    m.use_gateway({"base_url": "https://gw.example/v1", "api_key": "k"})
+    assert m.settings()["provider"] == "simhours-gateway"
+    m.TOTALS["gateway_cost_usd"] = 2.6                       # credit nearly spent
+    assert m.settings()["provider"] == "gemini"
+    m.TOTALS["gateway_cost_usd"] = 0.0
+    m._GATEWAY = None
