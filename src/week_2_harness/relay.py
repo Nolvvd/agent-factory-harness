@@ -72,7 +72,9 @@ def _find(item: dict, *names: str) -> Any:
 
 
 def _dump(x: Any) -> Any:
-    return x.model_dump() if hasattr(x, "model_dump") else x
+    # exclude_none: the contract's output schemas type fields like order_status.release as a
+    # string; a JSON null failed the endpoint contract check (output_schema, 19 Dec). Omit it.
+    return x.model_dump(exclude_none=True) if hasattr(x, "model_dump") else x
 
 
 # ---------- handling ----------

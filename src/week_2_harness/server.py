@@ -7,6 +7,7 @@ Then: POST JSON-RPC to http://127.0.0.1:8000/mcp
 import asyncio
 import logging
 import os
+import hashlib
 import re
 import uuid
 from typing import Literal
@@ -40,9 +41,14 @@ VERSION = "0.1.0"
 mcp = MCPServer(name=NAME, version=VERSION)
 
 
-def make_product_id(client_name: str) -> str:
-    """'Acme Bakery Ltd' -> 'acme-bakery-ltd-3f9a1c'"""
+def make_product_id(client_name: str, run_id: str = "", order_id: str = "") -> str:
+    """'Acme Bakery Ltd' -> 'acme-bakery-ltd-3f9a1c'. The suffix comes from (run_id, order_id),
+    so the same order always gets the same product_id, even if its row was cleared and re-made
+    (19 Dec endpoint check: two overlapping checks reset the store and the repeat answered with
+    a new random id -> 'different_answer')."""
     slug = re.sub(r"[^a-z0-9]+", "-", client_name.lower()).strip("-")[:40] or "client"
+    if run_id or order_id:
+        return f"{slug}-{hashlib.sha256(f'{run_id}|{order_id}'.encode()).hexdigest()[:6]}"
     return f"{slug}-{uuid.uuid4().hex[:6]}"
 
 
@@ -93,7 +99,7 @@ async def submit_order(
 
     if kind == "new_product" and db.begin_run(run_id):
         logging.getLogger(__name__).info("new run %s: earlier run's ids archived and cleared", run_id)
-    new_id = product_id if kind == "change" else make_product_id(client_name)
+    new_id = product_id if kind == "change" else make_product_id(client_name, run_id, order_id)
     order = {
         "order_id": order_id, "run_id": run_id, "kind": kind, "product_id": new_id,
         "client_name": client_name, "request_text": request_text,

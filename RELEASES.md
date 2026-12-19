@@ -48,3 +48,11 @@ Release log appended automatically by `releases.append_release_note()` ([src/wee
 | 1.1.0 | generic | 8d16dd8c7625 | 2026-01-05T09:02:30Z | 2026-12-18T21:01:59+00:00 | 01a28af5-5553-7274-bbc4-d1c7995acc50 | check-change-1 |
 | 1.0.0 | generic | cd22695911b1 | 2026-01-05T09:00:00Z | 2026-12-18T21:25:27+00:00 | 01a28b0b-2b35-7306-ab73-9d34a1290d2f | check-order-1 |
 | 1.1.0 | generic | 9a905e8570dd | 2026-01-05T09:02:30Z | 2026-12-18T21:25:40+00:00 | 01a28b0b-2b35-7306-ab73-9d34a1290d2f | check-change-1 |
+| 1.0.0 | v1 | e0984a7d4d18 | 2026-01-05T09:00:00Z | 2026-12-18T21:55:06+00:00 | 01a28b25-a259-751b-bf6f-45f67e79c5d3 | check-order-1 |
+| 1.0.0 | v1 | 7e3a9aefc4d4 | 2026-01-05T08:00:00+00:00 | 2026-12-19T12:54:13+00:00 | check-run_id | check-order_id |
+| 1.0.0 | v1 | bd71c299f218 | 2026-01-05T08:00:00+00:00 | 2026-12-19T12:54:16+00:00 | check-run_id | check-order_id |
+| 1.0.0 | generic | b349175fb8d7 | 2026-01-05T09:00:00Z | 2026-12-19T12:54:23+00:00 | 01a28e5d-f4fa-74ab-bcb5-f30c4e17ba5f | check-order-1 |
+| 1.1.0 | v2-holiday | 29526d9dd81c | 2026-01-05T08:00:00+00:00 | 2026-12-19T12:54:26+00:00 | check-run_id | check-order_id-change |
+| 1.1.0 | generic | 4e3c1fb9c402 | 2026-01-05T09:02:30Z | 2026-12-19T12:54:37+00:00 | 01a28e5d-f4fa-74ab-bcb5-f30c4e17ba5f | check-change-1 |
+| 1.0.0 | generic | f576ab990c50 | 2026-01-05T09:00:00Z | 2026-12-19T12:59:37+00:00 | 01a28e62-ca8b-7219-98b5-e0acc29c4fa5 | check-order-1 |
+| 1.1.0 | generic | 2ab05477805a | 2026-01-05T09:02:30Z | 2026-12-19T12:59:52+00:00 | 01a28e62-ca8b-7219-98b5-e0acc29c4fa5 | check-change-1 |

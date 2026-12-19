@@ -249,3 +249,32 @@ def test_burst_of_slow_deliveries_all_answer_in_time(fake, monkeypatch):
     rs = asyncio.run(main())
     assert {r.status for r in rs} == {"deferred"}
     assert len(fake.named("payments_refund")) == 10
+
+
+# ---------- 19 Dec endpoint contract check: overlapping checks ----------
+
+def test_same_order_gets_same_product_id_even_after_a_run_reset(monkeypatch):
+    """Two checks overlapped: run B reset the store between run A's submit_order and its repeat,
+    so the repeat was a 'new' order and answered with a new random id (different_answer)."""
+    from week_2_harness import relay
+    monkeypatch.setattr(server, "start_pipeline", lambda order_id: None)
+    args = dict(order_id="check-order_id", run_id="check-run_id", kind="new_product",
+                client_name="check client", request_text="r", world=WORLD.model_dump(),
+                virtual_now=NOW)
+    first = asyncio.run(relay.call_tool("submit_order", args))
+    db.begin_run("another-run")                       # the overlapping check clears the store
+    db.save_order("x", "y", {"run_id": "another-run"})
+    again = asyncio.run(relay.call_tool("submit_order", args))
+    assert again == first
+
+
+def test_order_status_over_relay_has_no_null_release(monkeypatch):
+    """The contract types release as a string: a JSON null failed output_schema."""
+    from week_2_harness import relay
+    monkeypatch.setattr(server, "start_pipeline", lambda order_id: None)
+    asyncio.run(relay.call_tool("submit_order", dict(
+        order_id="o-null", run_id="r-null", kind="new_product", client_name="c", request_text="r",
+        world=WORLD.model_dump(), virtual_now=NOW)))
+    out = asyncio.run(relay.call_tool("order_status", {"order_id": "o-null"}))
+    assert out["state"] == "queued" and "release" not in out
+    assert all(v is not None for v in out.values())
