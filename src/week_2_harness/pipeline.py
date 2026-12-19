@@ -101,6 +101,61 @@ GENERIC_QUESTIONS = [
     "Is there anything not in the written policy that we must know?",
 ]
 
+# Larkspur run 1 (19 Dec): vague questions got brush-offs ("Ask me about anything specific")
+# and only 2 of 7 hidden requirements surfaced. People answer CONCRETE situations in their own
+# area, so each person gets situation questions matched to their role (from the view).
+ROLE_QUESTIONS = [
+    (("refund", "credit", "invoice", "account"), [
+        "A customer says one meal was missing from their box. What exactly do we refund, to where, and up to what amount without your approval?",
+        "A customer reports a spoiled meal and sends a photo. Refund or credit, how much, and what if they already got money back on that order?",
+        "Two tickets ask for money back for the same box. How do we avoid paying twice?",
+        "A customer asks for an invoice or says their invoice is wrong. What do we do?",
+        "A box arrived late or never arrived. What do we give the customer, if anything?",
+        "Which channel do approval requests go to, and what do we do while waiting or if you reject one?",
+    ]),
+    (("kitchen", "cutoff", "box", "menu", "operations"), [
+        "What is the weekly cutoff for skipping, swapping or pausing a box: which day, what time, which timezone?",
+        "A customer asks to skip next week's box after the cutoff has passed. What do we do?",
+        "A customer asks to swap a meal for one that is not on this week's menu or is sold out. What do we do?",
+        "A customer mentions an allergy or asks to remove an ingredient. Can we change the box ourselves?",
+        "What must the weekly packing report contain, and when is it due?",
+        "A customer asks to change the delivery address. Until when can we change it, and for which boxes?",
+    ]),
+    (("care", "support", "lead"), [
+        "A customer is angry or asks for a manager. Do we hand it to your team or answer ourselves?",
+        "A customer wants to cancel their subscription. Do we cancel straight away, offer a pause, or pass it to you?",
+        "How should replies to customers be written and signed, and what must we never promise?",
+        "A new ticket repeats an earlier ticket from the same customer. Do we merge it, and into which one?",
+        "Which tickets must never be handled automatically?",
+        "Someone writes about an order from a different email than the buyer's. What do we do?",
+    ]),
+    (("office", "account-manager", "business", "company"), [
+        "An office customer asks for a refund or credit. Are the rules different from home customers, and who approves?",
+        "An office customer wants to change the number of meals for next week. Until when, and who approves?",
+        "Do office customers get money back as a card refund, a credit, or on their invoice?",
+        "An office customer wants to skip or pause a week. Is the cutoff the same as for everyone else?",
+        "Who at an office customer may ask for changes, and what if someone else asks?",
+        "What do office customers most often complain about, and how do we answer?",
+    ]),
+]
+CLOSING_QUESTIONS = [
+    "What rule do new agents most often get wrong?",
+    "Is there anything not in the written policy that we must know?",
+]
+
+
+def role_questions(persona: dict) -> list[str]:
+    """Situation questions for this person's area, picked from the role and display name."""
+    text = f"{persona.get('role', '')} {persona.get('display_name', '')}".lower()
+    out = [GENERIC_QUESTIONS[0]]
+    for words, qs in ROLE_QUESTIONS:
+        if any(w in text for w in words):
+            out += [q for q in qs if q not in out]
+    if len(out) == 1:
+        out += GENERIC_QUESTIONS[1:8]
+    return out + CLOSING_QUESTIONS
+
+
 QUESTIONS = [
     # Added after run 4 (second-opinion review of the Q&A): one concrete situation each,
     # on topics nobody answered yet. Asked first so the 58-question cap cuts old repeats instead.
@@ -229,8 +284,15 @@ async def discover(world, run_id: str) -> str:
     unseen = bool(tool_names) and "payments_get_order" not in tool_names
     if unseen:
         # An unseen client: ask every person in the view the same situation-style questions.
-        ids = sorted({v for v in people.values()})
-        asked += [(pid, q) for q in GENERIC_QUESTIONS for pid in ids if all(q != x for _, x in asked)]
+        personas = [p for p in (v.get("personas") or v.get("people") or [])
+                    if isinstance(p, dict) and p.get("id")] if isinstance(v, dict) else []
+        if personas:
+            lists = [(str(p["id"]), role_questions(p)) for p in personas]
+            for i in range(max(len(qs) for _, qs in lists)):     # round-robin across people
+                asked += [(pid, qs[i]) for pid, qs in lists if i < len(qs)]
+        else:
+            ids = sorted({v for v in people.values()})
+            asked += [(pid, q) for q in GENERIC_QUESTIONS for pid in ids if all(q != x for _, x in asked)]
     else:
         asked += [q for q in QUESTIONS if all(q[1] != x for _, x in asked)]
     answers = []
@@ -241,7 +303,7 @@ async def discover(world, run_id: str) -> str:
         pid = people.get(who, who)
         if known and pid not in known:
             continue                                    # this world has no such person
-        if unseen and repeats.get(pid, 0) >= 2:
+        if unseen and repeats.get(pid, 0) >= 4:
             continue                                    # 2 repeated answers: this person has said all they will
 
         try:
@@ -319,9 +381,9 @@ def _build_generic_mold(kind: str, product_id: str, version: str, order: dict, r
     else:
         prev = releases.get_live_version(product_id) or "1.0.0"
         m = generic_app.load_mold(product_id, prev) or {"rules": [], "people": []}
-        lim = re.search(r"(?:approv[^.]*?(?:over|above|more than)\s*\$\s?(\d+(?:\.\d\d)?))|"
-                        r"(?:(?:over|above|more than)\s*\$\s?(\d+(?:\.\d\d)?)[^.]*approv)|"
-                        r"(?:approval limit[^.$]*\$\s?(\d+(?:\.\d\d)?))",
+        lim = re.search(r"(?:approv[^.]*?(?:over|above|more than)\s*[$€£]\s?(\d+(?:\.\d\d)?))|"
+                        r"(?:(?:over|above|more than)\s*[$€£]\s?(\d+(?:\.\d\d)?)[^.]*approv)|"
+                        r"(?:approval limit[^.$€£]*[$€£]\s?(\d+(?:\.\d\d)?))",
                         order.get("request_text", ""), re.I)
         post = re.search(r"post (?:every|each|all)\s+(refunds?|credits?|money)[^#.]*#?\s*([a-z][a-z0-9-]*)",
                          order.get("request_text", ""), re.I)
@@ -332,6 +394,9 @@ def _build_generic_mold(kind: str, product_id: str, version: str, order: dict, r
                 "value": "0.00", "default": False, "source": f"change order {order['order_id']}",
                 "said": post.group(0)[:120]}
             m["approval_channel"] = post.group(2).lower()
+        chan = re.search(r"approv[^.#]{0,60}#([a-z][a-z0-9-]*)", order.get("request_text", ""), re.I)
+        if chan and not post:
+            m["approval_channel"] = chan.group(1).lower()
         if lim:
             value = next(g for g in lim.groups() if g)
             m.setdefault("numbers", {})["approval_limit"] = {

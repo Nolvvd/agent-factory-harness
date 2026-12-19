@@ -155,10 +155,14 @@ async def _hand_to_person(world: dict, kind: str, payload: dict, exc: Exception)
     key = f"fallback:{ticket_id}"
     try:
         async with open_world(world) as w:
-            await w.helpdesk_note(ticket_id, "Automated desk could not process this ticket "
-                                  f"({type(exc).__name__}); handing to a person. No money was moved.",
-                                  key + ":note")
-            await w.helpdesk_set_status(ticket_id, "with_person", key + ":status")
+            names = set(getattr(w, "tool_names", set()) or [])
+            if not names or "helpdesk_note" in names:
+                await w.helpdesk_note(ticket_id, "Automated desk could not process this ticket "
+                                      f"({type(exc).__name__}); handing to a person. No money was moved.",
+                                      key + ":note")
+            # Worlds differ: Halden has "with_person", Larkspur only open/pending/solved/closed.
+            st = "with_person" if not names or "helpdesk_note" in names else "open"
+            await w.helpdesk_set_status(ticket_id, st, key + ":" + st)
     except Exception:  # noqa: BLE001
         return None
     return "handled", f"could not process ticket ({type(exc).__name__}); handed to a person, no money moved"   # the contract: summary <= 2,000 chars
@@ -190,6 +194,12 @@ async def deliver(
         status, summary = "rejected", f"unknown product_id {product_id!r}"
     elif snap is None:
         status, summary = "rejected", f"product {product_id!r} has no live version yet"
+    elif kind == "ticket.created" and (payload or {}).get("ticket_id") and \
+            db.get_ticket_outcome(str(payload["ticket_id"])):
+        # Re-delivered ticket (new request_id, same ticket): answer exactly as before, at once.
+        # Larkspur run 1: 'again-LK-1' waited on a slow world and said "deferred" (consistency 0/4).
+        done = db.get_ticket_outcome(str(payload["ticket_id"]))
+        status, summary = done["status"], done["summary"]
     elif not world_is_real(order["payload"]["world"]):
         status, summary = "handled", "world not reachable (synthetic contract-check world): no action"
     else:

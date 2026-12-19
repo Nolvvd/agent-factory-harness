@@ -56,3 +56,5 @@ Release log appended automatically by `releases.append_release_note()` ([src/wee
 | 1.1.0 | generic | 4e3c1fb9c402 | 2026-01-05T09:02:30Z | 2026-12-19T12:54:37+00:00 | 01a28e5d-f4fa-74ab-bcb5-f30c4e17ba5f | check-change-1 |
 | 1.0.0 | generic | f576ab990c50 | 2026-01-05T09:00:00Z | 2026-12-19T12:59:37+00:00 | 01a28e62-ca8b-7219-98b5-e0acc29c4fa5 | check-order-1 |
 | 1.1.0 | generic | 2ab05477805a | 2026-01-05T09:02:30Z | 2026-12-19T12:59:52+00:00 | 01a28e62-ca8b-7219-98b5-e0acc29c4fa5 | check-change-1 |
+| 1.0.0 | generic | 6519b9ef0c89 | 2026-03-08T18:00:00Z | 2026-12-19T13:11:09+00:00 | 01a28e6d-0f97-7171-8ad5-46b292b5cde6 | larkspur-order-1 |
+| 1.1.0 | generic | 054289fbc27e | 2026-03-10T13:00:00Z | 2026-12-19T13:28:01+00:00 | 01a28e6d-0f97-7171-8ad5-46b292b5cde6 | larkspur-change-1 |

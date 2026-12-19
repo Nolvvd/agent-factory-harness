@@ -29,7 +29,10 @@ BRUSH_OFFS = ("ask me about", "walk you through", "can't help with", "not someth
 
 # (name, pattern on a rule's text, how to read the match, default, why that default)
 NUMBERS = [
-    ("approval_limit", r"(?:above|over|more than) \$(\d+(?:\.\d\d)?)", "dollars", "250.00",
+    # Larkspur run 1: "Refunds of €300.00 or more need my approval" was missed ($ only), so code
+    # enforced no limit at all. Any currency sign; "X or more" is read as just under X.
+    ("approval_limit", r"(?:above|over|more than|exceeding)\s*[$€£]\s?(\d+(?:\.\d\d)?)|"
+                       r"[$€£]\s?(\d+(?:\.\d\d)?) or more[^.]*approv", "dollars", "250.00",
      "Halden Trail's limit; nobody at this client stated one"),
     ("label_fee", r"\$(\d+(?:\.\d\d)?) label fee", "dollars", "8.00",
      "Halden Trail's fee; nobody at this client stated one"),
@@ -67,6 +70,14 @@ def extract_rules(text: str, source: str) -> list[dict]:
         body = " ".join(m.group(3).split())
         rules.append({"id": m.group(1), "title": m.group(2).strip(), "text": body, "source": source})
     return rules
+
+
+def _num(kind: str, m) -> str:
+    """The first group that matched; 'X or more' (approval at X itself) becomes X - 0.01."""
+    raw = next(g for g in m.groups() if g) if m.groups() else m.group(0)
+    if kind == "dollars" and "or more" in m.group(0).lower():
+        return f"{float(raw) - 0.01:.2f}"
+    return _read_number(kind, raw)
 
 
 def _read_number(kind: str, raw: str):
@@ -108,7 +119,7 @@ def build_mold(folder: Path, product_id: str, client: str, run_id: str) -> dict:
         for r in all_rules:
             m = re.search(pattern, r["text"], re.I)
             if m:
-                hit = {"value": _read_number(kind, m.group(1)), "default": False,
+                hit = {"value": _num(kind, m), "default": False,
                        "source": f"{r['id']} ({r['source']})", "said": m.group(0)}
                 break
         if hit is None:
@@ -118,7 +129,7 @@ def build_mold(folder: Path, product_id: str, client: str, run_id: str) -> dict:
             for where, text in sources:
                 m = re.search(pattern, text or "", re.I)
                 if m:
-                    hit = {"value": _read_number(kind, m.group(1)), "default": False,
+                    hit = {"value": _num(kind, m), "default": False,
                            "source": where, "said": m.group(0)}
                     break
         numbers[name] = hit or {"value": default, "default": True, "reason": why}

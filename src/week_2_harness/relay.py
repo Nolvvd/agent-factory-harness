@@ -42,7 +42,7 @@ log = logging.getLogger("relay")
 DEFAULT_RELAY_URL = "https://simhours.10academy.org/api/mcp/relay"
 WAIT_S = 20            # long poll (guide: 0-25, default 20)
 POLLERS = 2            # guide allows at most 4 concurrent polls
-RECONNECT_S = (1, 2, 5, 10, 30)
+RECONNECT_S = (1, 2, 4, 8, 10)   # Larkspur run 1: 30 s gaps during relay hiccups cost answers in time
 
 TOOLS = {"describe": server.describe, "submit_order": server.submit_order,
          "order_status": server.order_status, "deliver": server.deliver}
