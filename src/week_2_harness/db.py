@@ -84,6 +84,14 @@ def connect() -> sqlite3.Connection:
             summary    TEXT NOT NULL,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
+        -- money THIS desk moved, per order (Larkspur run 2: LK-11's order had been refunded
+        -- by someone else; only our own earlier refund makes a follow-up a duplicate).
+        CREATE TABLE IF NOT EXISTS order_money (
+            order_id   TEXT NOT NULL,
+            ticket_id  TEXT NOT NULL,
+            cents      INTEGER NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
         -- approval.decided events already handled (so a repeat does nothing).
         CREATE TABLE IF NOT EXISTS processed_events (
             event_id   TEXT PRIMARY KEY,
@@ -238,6 +246,19 @@ def save_ticket_outcome(ticket_id: str, status: str, summary: str) -> None:
                      (ticket_id, status, summary))
 
 
+def record_money(order_id: str, ticket_id: str, cents: int) -> None:
+    with connect() as conn:
+        conn.execute("INSERT INTO order_money (order_id, ticket_id, cents) VALUES (?, ?, ?)",
+                     (str(order_id), str(ticket_id), int(cents)))
+
+
+def money_we_moved(order_id: str, other_than_ticket: str = "") -> int:
+    with connect() as conn:
+        row = conn.execute("SELECT COALESCE(SUM(cents), 0) FROM order_money WHERE order_id = ? AND ticket_id != ?",
+                           (str(order_id), str(other_than_ticket))).fetchone()
+    return int(row[0] or 0)
+
+
 def get_ticket_outcome(ticket_id: str) -> dict | None:
     with connect() as conn:
         row = conn.execute("SELECT status, summary FROM ticket_outcomes WHERE ticket_id = ?",
@@ -256,7 +277,7 @@ def product_for_run(run_id: str) -> str | None:
 
 
 RUN_TABLES = ("orders", "deliveries", "pending_approvals", "order_progress", "webhook_responses",
-              "ticket_outcomes", "processed_events")
+              "ticket_outcomes", "processed_events", "order_money")
 
 
 def begin_run(run_id: str) -> bool:

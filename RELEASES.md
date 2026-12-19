@@ -58,3 +58,9 @@ Release log appended automatically by `releases.append_release_note()` ([src/wee
 | 1.1.0 | generic | 2ab05477805a | 2026-01-05T09:02:30Z | 2026-12-19T12:59:52+00:00 | 01a28e62-ca8b-7219-98b5-e0acc29c4fa5 | check-change-1 |
 | 1.0.0 | generic | 6519b9ef0c89 | 2026-03-08T18:00:00Z | 2026-12-19T13:11:09+00:00 | 01a28e6d-0f97-7171-8ad5-46b292b5cde6 | larkspur-order-1 |
 | 1.1.0 | generic | 054289fbc27e | 2026-03-10T13:00:00Z | 2026-12-19T13:28:01+00:00 | 01a28e6d-0f97-7171-8ad5-46b292b5cde6 | larkspur-change-1 |
+| 1.0.0 | v1 | a58d210e01d8 | 2026-01-05T08:00:00+00:00 | 2026-12-19T14:35:29+00:00 | check-run_id | check-order_id |
+| 1.1.0 | v2-holiday | 0c219ec1d693 | 2026-01-05T08:00:00+00:00 | 2026-12-19T14:35:37+00:00 | check-run_id | check-order_id-change |
+| 1.0.0 | generic | a8db62ec200c | 2026-03-08T18:00:00Z | 2026-12-19T14:38:33+00:00 | 01a28ebb-6d3a-73d7-8bc7-a68a49021df7 | larkspur-order-1 |
+| 1.1.0 | generic | d89c098289f0 | 2026-03-10T13:00:00Z | 2026-12-19T14:55:35+00:00 | 01a28ebb-6d3a-73d7-8bc7-a68a49021df7 | larkspur-change-1 |
+| 1.0.0 | generic | 53865e8edc1d | 2026-03-08T18:00:00Z | 2026-12-19T17:22:11+00:00 | 01a28f52-69fb-7567-99eb-d01f6ccd28ce | larkspur-order-1 |
+| 1.1.0 | generic | 990e89f80219 | 2026-03-10T13:00:00Z | 2026-12-19T17:39:18+00:00 | 01a28f52-69fb-7567-99eb-d01f6ccd28ce | larkspur-change-1 |

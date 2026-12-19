@@ -1,6 +1,6 @@
 # Week 2 Delivery Harness (`nole-harness`)
 
-A Factory Contract v1 MCP delivery harness for the 10 Academy / Tenacious TRP2 Week 2 challenge (Halden Trail returns desk). It accepts build and change orders from Sim Hours over Relay or HTTPS, interviews simulated client staff, validates policy rules against golden cases, deploys versioned releases atomically, and serves live shift traffic and webhooks.
+A Factory Contract v1 MCP delivery harness for the 10 Academy / Tenacious TRP2 Week 2 challenge. It served Halden Trail (returns desk, hand-checked engine) and, through its generic engine, clients it had never seen: the factory contract checks and the Final, Larkspur Pantry (meal boxes). It accepts build and change orders from Sim Hours over Relay or HTTPS, interviews simulated client staff, validates policy rules against golden cases, deploys versioned releases atomically, and serves live shift traffic and webhooks.
 
 ## Quickstart
 
@@ -21,16 +21,18 @@ Configure `.env` (git-ignored) with the transport credentials for your Sim Hours
   uv run python -m week_2_harness.server
   ```
 
-Run the test suite:
+Run the test suite (builder's tests) and the examiner checks:
 
 ```bash
-uv run pytest -q
+uv run pytest -q          # tests/  — 111 passed, see tests/LAST_RUN.txt
+uv run pytest checks -q   # checks/ — 27 passed, see checks/README.md
 ```
 
 ## Coding Harnesses and Models
 
 - **Coding harness & model:** **Claude Code (`claude-opus`)** wrote the Python codebase (`src/week_2_harness/` and `tests/`) together with the trainee (Nole). Supporting review, records, and check planning used Antigravity and Cursor ([docs/PARALLEL_PROMPTS.md](docs/PARALLEL_PROMPTS.md)).
-- **Runtime model:** **None yet.** No LLM is called during discovery, building, or live ticket handling (`describe()` in [src/week_2_harness/server.py](src/week_2_harness/server.py) reports `harnesses=[], models=[]`). Refund rules are deterministic `Decimal` logic (`decide()` in [src/week_2_harness/refund_desk/decide.py](src/week_2_harness/refund_desk/decide.py)), and ticket facts are currently extracted by keyword rules (`facts_from_text()` in [src/week_2_harness/refund_desk/app.py](src/week_2_harness/refund_desk/app.py)).
+- **Runtime model (generic engine only):** the first available of Sim Hours model gateway → OpenRouter → OpenAI → Gemini, chosen in [src/week_2_harness/model.py](src/week_2_harness/model.py) (gateway budget `$2.50`). Larkspur used `openai/gpt-4.1-mini` via OpenRouter: Run 1 `295` calls, `$0.2011` ([ledger/larkspur-pantry-26184b.jsonl](ledger/larkspur-pantry-26184b.jsonl)); Run 2 `177` calls, `$0.1518` ([ledger/larkspur-pantry-608dee.jsonl](ledger/larkspur-pantry-608dee.jsonl)). The model only *proposes* a plan; code enforces money, approvals, idempotency and injection guards ([DESIGN.md](DESIGN.md) §4). Halden Trail uses no model: deterministic `Decimal` rules in `decide()` ([src/week_2_harness/refund_desk/decide.py](src/week_2_harness/refund_desk/decide.py)). Discovery and the mold use no model either (pattern extraction).
+- **Product repos:** built by the harness under the bot account `nole-project-bot` (e.g. `github.com/nole-project-bot/larkspur-pantry`), one issue and one commit per order ([src/week_2_harness/factory.py](src/week_2_harness/factory.py)).
 
 ## Reused Code & Dependencies
 
@@ -46,8 +48,8 @@ Declared in [pyproject.toml](pyproject.toml) and pinned in [uv.lock](uv.lock):
 | Area | Owner / Attribution | Notes & Backing Files |
 | --- | --- | --- |
 | Problem framing, policy verification & judgment calls | **Trainee (Nole)** | Verified Halden rules `R1`–`R12`, holiday policy `V2`, and edge-case judgment calls (day-30 boundary, damaged-on-arrival handling, R6 cap order, TK-119) recorded in [ASSUMPTIONS.md](ASSUMPTIONS.md) and [docs/CONTEXT.md](docs/CONTEXT.md). |
-| Sim Hours operations, endpoint registration & run debugging | **Trainee (Nole)** | Ran health/contract checks and Halden Runs 1–5 ([RELEASES.md](RELEASES.md)), supplied recorded Run 4 world captures ([tests/data/halden_run4_recorded.json](tests/data/halden_run4_recorded.json)), and drove rule/contract fixes across commits (`459c43d`, `a0541fa`, `28ec822`). |
-| Core harness & refund desk Python implementation | **Trainee (Nole) + Claude Code (`claude-opus`)** | Front door (`server.py`, `relay.py`, `auth.py`, `webhooks.py`), persistence & lifecycle (`db.py`, `pipeline.py`, `releases.py`, `world.py`, `mold.py`, `ledger.py`), refund desk (`refund_desk/`), and `tests/`. |
+| Sim Hours operations, endpoint registration & run debugging | **Trainee (Nole)** | Ran health/contract checks, Halden Runs 1–5 and the Larkspur Pantry Final runs, and copied the debriefs ([docs/debriefs/](docs/debriefs/)) ([RELEASES.md](RELEASES.md)), supplied recorded Run 4 world captures ([tests/data/halden_run4_recorded.json](tests/data/halden_run4_recorded.json)), and drove rule/contract fixes across commits (`459c43d`, `a0541fa`, `28ec822`). |
+| Core harness & refund desk Python implementation | **Trainee (Nole) + Claude Code (`claude-opus`)** | Front door (`server.py`, `relay.py`, `auth.py`, `webhooks.py`), persistence & lifecycle (`db.py`, `pipeline.py`, `releases.py`, `world.py`, `mold.py`, `ledger.py`), refund desk (`refund_desk/`), generic engine (`generic_app.py`, `model.py`, `factory.py`), and `tests/`. |
 | Submission records & audit packs | **Trainee (Nole) + Antigravity** | [README.md](README.md), [DESIGN.md](DESIGN.md), [RELEASES.md](RELEASES.md), [RESULTS.md](RESULTS.md), [CLAIMS.md](CLAIMS.md), [conversations/](conversations/), and [ledger/](ledger/). |
 
 ## Repository Index
@@ -57,4 +59,8 @@ Declared in [pyproject.toml](pyproject.toml) and pinned in [uv.lock](uv.lock):
 - [RESULTS.md](RESULTS.md) — Verified measurements from repo files (`tests/`, `deliveries/`, `data/discovery/`, `docs/`) and explicit gaps where debriefs/ledgers are absent.
 - [CLAIMS.md](CLAIMS.md) — Evidence map from every claim to backing files, known gaps, and client summary note.
 - [conversations/](conversations/) — Email-masked discovery Q&A transcripts generated from `data/discovery/<run_id>/answers.json`.
-- [ledger/](ledger/) — Stage cost/duration ledger format and status note (`ledger.py` added after Run 5).
+- [ledger/](ledger/) — Stage cost/duration and per-delivery model usage, one JSONL per product (generic engine onward; `ledger.py` added after Halden Run 5).
+- [deliveries/](deliveries/) — Every delivery answer per run (`request_id`, kind, version, status).
+- [molds/](molds/) — Discovered client molds: [halden-trail.mold.json](molds/halden-trail.mold.json), [larkspur-pantry.mold.json](molds/larkspur-pantry.mold.json) (Run 2, best), [larkspur-pantry.run1.mold.json](molds/larkspur-pantry.run1.mold.json) (Run 1).
+- [checks/](checks/) — Examiner checks outside `src/` (one per mold rule) and planted bugs that prove they catch failures.
+- [docs/debriefs/](docs/debriefs/) — Sim Hours debriefs copied after each Final run, with our diagnosis and fixes.

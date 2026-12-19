@@ -4,6 +4,15 @@ Stage records are written by `ledger.stage()` ([src/week_2_harness/ledger.py](..
 
 - Fields: `product_id`, `order_id`, `run_id`, `stage`, `model` (`"none"` when deterministic), `cost_usd`, `result`, `artifact`, `started`, `ended` (UTC), and `seconds`.
 
-## Current Status
+## Current Status (19 Dec 2026)
 
-**No stage ledger `.jsonl` files exist for Halden Trail Runs 1–5.** `src/week_2_harness/ledger.py` and the `ledger.stage()` hooks in [src/week_2_harness/pipeline.py](../src/week_2_harness/pipeline.py) were added on `2026-12-17` after Run 5 completed (`2026-12-16T13:59:02+00:00` in [RELEASES.md](../RELEASES.md)), so stage timings and USD costs for Runs 1–5 are **not measured**.
+Model usage is also recorded per delivery (`stage="delivery"`: `request`, `model`, `calls`, `input_tokens`, `output_tokens`, `cost_usd`, `seconds`).
+
+| File | Rows | Delivery rows | USD | Run |
+| --- | --- | --- | --- | --- |
+| [larkspur-pantry-26184b.jsonl](larkspur-pantry-26184b.jsonl) | 281 | 273 | 0.2011 | Larkspur Run 1 `01a28e6d` |
+| [larkspur-pantry-608dee.jsonl](larkspur-pantry-608dee.jsonl) | 169 | 161 | 0.1518 | Larkspur Run 2 `01a28ebb` |
+| `contract-check-shop-*.jsonl` (9 files) | 81 | 19 | 0.0025 | factory contract checks `01a28478` … `01a28e62` |
+| `check-client-name-*.jsonl` (3 files) | 10 | 0 | 0.0 | endpoint contract check (`check-run_id`) |
+
+Figures computed from the files with `python` (sum of `cost_usd`, count of rows). Halden Trail Runs 1–5 have **no** ledger files: `ledger.py` and the `ledger.stage()` hooks were added on `2026-12-17`, after Run 5 (`2026-12-16T13:59:02+00:00` in [RELEASES.md](../RELEASES.md)), so their stage timings and costs are **not measured**.

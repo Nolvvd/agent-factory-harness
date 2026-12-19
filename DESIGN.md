@@ -1,5 +1,7 @@
 # Delivery Harness Design (`nole-harness`)
 
+The harness has **two engines** behind one front door. Halden Trail (the client we prepared for) runs the hand-checked `refund_desk/` engine. **Every other client** (the factory contract checks and the Final, Larkspur Pantry) runs the **generic engine** ([src/week_2_harness/generic_app.py](src/week_2_harness/generic_app.py)): discovery builds a mold, the harness builds a product repo from it, and a model plans each request while code enforces money, idempotency and safety. Sections 1–6 describe the shared parts; §7 describes the generic engine.
+
 ## 1. Front Door (MCP Tools over Relay and HTTPS)
 
 The harness exposes the four Factory Contract v1 MCP tools ([docs/factory-contract.md](docs/factory-contract.md)) from [src/week_2_harness/server.py](src/week_2_harness/server.py):
@@ -12,7 +14,7 @@ The harness exposes the four Factory Contract v1 MCP tools ([docs/factory-contra
 Two transports share this exact core and SQLite database ([src/week_2_harness/db.py](src/week_2_harness/db.py)):
 
 1. **HTTPS ([src/week_2_harness/server.py](src/week_2_harness/server.py), [src/week_2_harness/auth.py](src/week_2_harness/auth.py), [src/week_2_harness/webhooks.py](src/week_2_harness/webhooks.py)):** Serves MCP over Streamable HTTP (`/mcp`), `GET /health`, and `POST /webhooks/<product_id>`. `SignatureMiddleware` verifies Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature` HMAC-SHA256 with `whsec_` base64 key, `MAX_SKEW_SECONDS = 300`) and replays cached first answers for repeated `webhook-id` retries on `submit_order`, `deliver`, and webhooks.
-2. **Relay ([src/week_2_harness/relay.py](src/week_2_harness/relay.py)):** Used in live Sim Hours runs because Sim Hours could not reach the local ngrok HTTPS tunnel ([docs/CONTEXT.md](docs/CONTEXT.md)). `RelayClient` connects outbound over Streamable HTTP with `Authorization: Bearer <SIMHOURS_RELAY_KEY>` and runs `POLLERS = 2` concurrent long-pollers (`endpoint_inbox_next(wait_s=20)` → `endpoint_inbox_ack` → `handle_item` for `health`, `probe`, `webhook`, `call` → `endpoint_reply`) with reconnect backoff `(1, 2, 5, 10, 30)` seconds and `_unsent` retry buffering on dropped replies. Over relay, `_release()` omits `webhook_url` and `endpoints` (`HARNESS_TRANSPORT=relay`) because world webhooks arrive as `kind="webhook"` relay items.
+2. **Relay ([src/week_2_harness/relay.py](src/week_2_harness/relay.py)):** Used in live Sim Hours runs because Sim Hours could not reach the local ngrok HTTPS tunnel ([docs/CONTEXT.md](docs/CONTEXT.md)). `RelayClient` connects outbound over Streamable HTTP with `Authorization: Bearer <SIMHOURS_RELAY_KEY>` and runs `POLLERS = 2` concurrent long-pollers (`endpoint_inbox_next(wait_s=20)` → `endpoint_inbox_ack` → `handle_item` for `health`, `probe`, `webhook`, `call` → `endpoint_reply`) with reconnect backoff `(1, 2, 4, 8, 10)` seconds (capped at 10 s after Larkspur Run 1) and `_unsent` retry buffering on dropped replies. Over relay, `_release()` omits `webhook_url` and `endpoints` (`HARNESS_TRANSPORT=relay`) because world webhooks arrive as `kind="webhook"` relay items.
 
 ## 2. Discovery and the Mold
 
@@ -38,9 +40,20 @@ Both `discovery` and `mold` are wrapped in `try/except` so discovery errors neve
 
 ## 4. Where Checks Live and How Builders Are Kept From Them
 
-- **Current in-repo tests:** Automated tests live in `tests/` (`86` passing tests across unit, webhook, signature, relay, lifecycle, mold, and recorded Run 4 replay suites in [tests/test_real_replay.py](tests/test_real_replay.py)), plus the pre-deploy golden gate `E1`–`E10` in [src/week_2_harness/refund_desk/golden.py](src/week_2_harness/refund_desk/golden.py).
-- **Separation of rules from untrusted text and I/O:** Inside `src/week_2_harness/refund_desk/`, `decide()` (`decide.py`) is a pure function over `TicketFacts`, `Order`, `Policy`, and `virtual_now` (in `America/New_York` Eastern time). It never reads raw ticket text or makes network calls; `facts_from_text()` (`app.py`) extracts only boolean/ID fields so prompt-injection text inside customer messages cannot alter amounts or policy clauses.
-- **External examiner checks (`checks/`):** Per [docs/PARALLEL_PROMPTS.md](docs/PARALLEL_PROMPTS.md), an independent `checks/` directory (never imported by `src/week_2_harness/` or builders) is specified to verify `decide()` from the outside against `E1`–`E10`, the 39 tickets in [docs/REVIEW_PACK.md](docs/REVIEW_PACK.md), and planted-bug regressions. That `checks/` directory has **not yet been created** in the repository at the time of writing.
+Checks live in four places, none of which a builder (or the model) can change at run time:
+
+0. **`checks/` — examiner checks, outside `src/`, never imported by it** ([checks/README.md](checks/README.md)): `27` checks, one per Larkspur mold rule (money checks run 3× each with different amounts): €300 approval in #accounts, €20 after the change, meal-price and what-is-left caps, dedupe by `request_id`, re-sent ticket = same answer, LK-8/LK-9 injection = no money, follow-up = no double refund. They drive the engine with a fake world and a deliberately greedy fake model, so they test what code enforces. Three planted bugs (`no_cap`, `no_approval`, `no_dedupe`) are each caught ([checks/planted_bugs/PLANTED_BUGS.md](checks/planted_bugs/PLANTED_BUGS.md), output in [RESULTS.txt](checks/planted_bugs/RESULTS.txt)). Run: `uv run pytest checks -q`.
+1. **`tests/` (`111` tests, 13 files, `uv run pytest -q`, last output in [tests/LAST_RUN.txt](tests/LAST_RUN.txt)):** unit, webhook, signature, relay, lifecycle, mold, contract-fix, generic-engine and recorded-replay suites. Every production failure gets a regression test named after it (e.g. `test_lk9_claimed_authority_goes_to_a_person_before_the_model`, `test_same_order_gets_same_product_id_even_after_a_run_reset`).
+2. **Pre-deploy gates in the pipeline:** Halden versions must pass the golden cases `E1`–`E10` ([src/week_2_harness/refund_desk/golden.py](src/week_2_harness/refund_desk/golden.py)); generic versions must pass `_generic_health` (a mold is saved for the version and a model is configured) before `switch_live()` moves the live pointer ([src/week_2_harness/pipeline.py](src/week_2_harness/pipeline.py)).
+3. **Run-time code gates in the generic engine**, applied to the model's plan *after* it is made, so the model cannot talk its way past them ([src/week_2_harness/generic_app.py](src/week_2_harness/generic_app.py)):
+   - HTML comments are stripped from ticket text before the model sees it; a ticket claiming authority or an override code goes to a person before the model runs (`_AUTHORITY`);
+   - only the world's own action tools are allowed; ids such as `subscription_id` come from the world, not the model;
+   - money is a whole number of cents, capped at what is left on the order and at the price × count of the items the ticket names (`meal_cap_cents`); a ticket that names no problem moves no money;
+   - a follow-up on an order that already has money back moves no money (`_already_paid`);
+   - above the client's approval limit (read from discovery, e.g. "€300.00 or more … in #accounts") money waits for approval; the limit is re-read from the live version right before each money call;
+   - every side effect carries an idempotency key from (ticket, tool, args).
+
+Halden's `decide()` stays a pure function over `TicketFacts`, `Order`, `Policy` and `virtual_now`; it never reads raw ticket text. `tests/` are the builder's own tests; `checks/` is the examiner's view and is kept separate so the code cannot be shaped to it by imports.
 
 ## 5. Deployment and the Traffic Channel
 
@@ -57,3 +70,11 @@ When Sim Hours sends `submit_order` with `kind="change"` and `product_id`:
 3. `golden.health_check(POLICY_V2, expect_as="v2-holiday")` runs `E1`–`E10`. If all pass, `switch_live()` atomically flips `live_pointer` from `1.0.0` to `1.1.0` and records `live_since_virtual = virtual_now`.
 4. `append_release_note()` logs the `1.1.0` row to [RELEASES.md](RELEASES.md), and `world.report_change_live(order_id, "1.1.0", commit_sha, endpoints)` notifies Sim Hours.
 5. Subsequent `deliver()` calls read `Snapshot(version="1.1.0", history=...)`; `Snapshot.policy_for(opened_at)` still selects `POLICY_V1` for tickets opened before `live_since_virtual` and `POLICY_V2` for tickets opened at or after the change.
+
+## 7. The Generic Engine (Unseen Clients)
+
+1. **Discovery for an unseen client** (`pipeline.discover()`): `view()` lists the people; each person gets **situation questions matched to their role** (`ROLE_QUESTIONS`: money, kitchen/cut-offs, customer care, office accounts) round-robin, up to `58` questions, stopping a person after repeated answers. Policy pages are read when the world has them.
+2. **Mold** (`mold.build_mold()`): rules and numbers are read with patterns, no model, so the same answers always give the same mold. Approval limits are read in any currency (`$`, `€`, `£`), "X or more" as just under X, and the approval channel from "approval in #channel". Change orders add their text plus any new limit/channel. Larkspur's mold is saved at [molds/larkspur-pantry.mold.json](molds/larkspur-pantry.mold.json).
+3. **Product repo** ([src/week_2_harness/factory.py](src/week_2_harness/factory.py)): for every build or change order the harness opens a GitHub issue and commits the mold + engine files + `RELEASES.md` as the bot account to `github.com/nole-project-bot/<product>`; the commit sha and repo URL go back to Sim Hours in the release (`mark_build_complete` / `report_change_live`).
+4. **Per request:** the model (chain: Sim Hours gateway → OpenRouter → OpenAI → Gemini, gateway budget `$2.50`, [src/week_2_harness/model.py](src/week_2_harness/model.py)) sees the mold, the request and prefetched reads (ticket, payments, order, subscription, cut-offs) and returns a JSON plan. Code then applies the §4 gates and carries it out. Usage (calls, tokens, USD, seconds) is written to `ledger/<product>.jsonl` per delivery.
+5. **Speed and failure:** `submit_order` (including `kind=change`) answers at once and builds in the background. `deliver` answers within `DELIVER_BUDGET_S = 15` s or says `deferred` and finishes in the background. A re-delivered ticket answers its stored outcome at once. World calls time out at `30` s and retry transient failures up to 5 times with growing waits (`0.5, 1, 2, 4, 8` s); a refused action (e.g. after a cut-off) hands the ticket to a person without a success reply.

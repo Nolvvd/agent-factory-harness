@@ -302,6 +302,8 @@ def test_follow_up_on_an_already_refunded_order_moves_no_money(monkeypatch):
                         "ticket": {"order_id": "CKO-1"}}
             return await super().call(tool, args)
     monkeypatch.setattr(model, "ask_json", plan(700))
+    from week_2_harness import db
+    db.record_money("CKO-1", "LK-15", 300)            # OUR desk refunded this order on LK-15
     w = FollowUp(paid=1000, refunded=300)
     status, summary = run(w, {"rules": [], "people": []}, ticket="LK-16")
     assert not [c for c in w.calls if c[0] == "payments_refund"] and "already" in summary
@@ -384,4 +386,21 @@ def test_meal_cap_counts_and_prices_from_the_order():
     assert meal_cap_cents("Two meals missing from my box", order) == 2500
     assert meal_cap_cents("The chicken tagine was missing", order) == 1250
     assert meal_cap_cents("please refund", order) == 0
+    # Larkspur LK-10 (runs 2 and 3): the box arrived, one meal did not -> one meal, not the whole box
+    assert meal_cap_cents("The whole box arrived but a meal was missing", order) == 1250
+    assert meal_cap_cents("The whole box never arrived", order) is None
     assert meal_cap_cents("anything", {"lines": []}) is None
+
+
+def test_follow_up_on_an_order_refunded_by_someone_else_is_paid(monkeypatch):
+    """Larkspur run 2 LK-11: 'Missing dessert ... again' on an order refunded BEFORE our desk saw it."""
+    class Again(World):
+        async def call(self, tool, args):
+            if tool == "helpdesk_get_ticket":
+                self.calls.append((tool, args))
+                return {"text": "Missing dessert in CKO-1 again, refund 4.00 please.", "ticket": {"order_id": "CKO-1"}}
+            return await super().call(tool, args)
+    monkeypatch.setattr(model, "ask_json", plan(400))
+    w = Again(paid=5900, refunded=5500)
+    run(w, {"rules": [], "people": []}, ticket="LK-11")
+    assert [a["amount"] for t, a in w.calls if t == "payments_refund"] == [400]
