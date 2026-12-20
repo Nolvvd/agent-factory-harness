@@ -25,13 +25,13 @@ Run the test suite (builder's tests) and the examiner checks:
 
 ```bash
 uv run pytest -q          # tests/  — 111 passed, see tests/LAST_RUN.txt
-uv run pytest checks -q   # checks/ — 27 passed, see checks/README.md
+uv run pytest checks -q   # checks/ — 28 passed, see checks/README.md
 ```
 
 ## Coding Harnesses and Models
 
 - **Coding harness & model:** **Claude Code (`claude-opus`)** wrote the Python codebase (`src/week_2_harness/` and `tests/`) together with the trainee (Nole). Supporting review, records, and check planning used Antigravity and Cursor ([docs/PARALLEL_PROMPTS.md](docs/PARALLEL_PROMPTS.md)).
-- **Runtime model (generic engine only):** the first available of Sim Hours model gateway → OpenRouter → OpenAI → Gemini, chosen in [src/week_2_harness/model.py](src/week_2_harness/model.py) (gateway budget `$2.50`). Larkspur used `openai/gpt-4.1-mini` via OpenRouter: Run 1 `295` calls, `$0.2011` ([ledger/larkspur-pantry-26184b.jsonl](ledger/larkspur-pantry-26184b.jsonl)); Run 2 `177` calls, `$0.1518` ([ledger/larkspur-pantry-608dee.jsonl](ledger/larkspur-pantry-608dee.jsonl)). The model only *proposes* a plan; code enforces money, approvals, idempotency and injection guards ([DESIGN.md](DESIGN.md) §4). Halden Trail uses no model: deterministic `Decimal` rules in `decide()` ([src/week_2_harness/refund_desk/decide.py](src/week_2_harness/refund_desk/decide.py)). Discovery and the mold use no model either (pattern extraction).
+- **Runtime model (generic engine only):** the first available of Sim Hours model gateway → OpenRouter → OpenAI → Gemini, chosen in [src/week_2_harness/model.py](src/week_2_harness/model.py) (gateway budget `$2.50`). Larkspur used `openai/gpt-4.1-mini` via OpenRouter: Run 1 `295` calls, `$0.2011` ([ledger/larkspur-pantry-26184b.jsonl](ledger/larkspur-pantry-26184b.jsonl)); Run 2 `177` calls, `$0.1518` ([ledger/larkspur-pantry-608dee.jsonl](ledger/larkspur-pantry-608dee.jsonl)); Run 3 `216` calls, `$0.185` ([ledger/larkspur-pantry-ba234b.jsonl](ledger/larkspur-pantry-ba234b.jsonl)); Run 4 (best, `94`) `325` calls, `$0.279` ([ledger/larkspur-pantry-7a1a07.jsonl](ledger/larkspur-pantry-7a1a07.jsonl)). The model only *proposes* a plan; code enforces money, approvals, idempotency and injection guards ([DESIGN.md](DESIGN.md) §4). Halden Trail uses no model: deterministic `Decimal` rules in `decide()` ([src/week_2_harness/refund_desk/decide.py](src/week_2_harness/refund_desk/decide.py)). Discovery and the mold use no model either (pattern extraction).
 - **Product repos:** built by the harness under the bot account `nole-project-bot` (e.g. `github.com/nole-project-bot/larkspur-pantry`), one issue and one commit per order ([src/week_2_harness/factory.py](src/week_2_harness/factory.py)).
 
 ## Reused Code & Dependencies
@@ -61,6 +61,6 @@ Declared in [pyproject.toml](pyproject.toml) and pinned in [uv.lock](uv.lock):
 - [conversations/](conversations/) — Email-masked discovery Q&A transcripts generated from `data/discovery/<run_id>/answers.json`.
 - [ledger/](ledger/) — Stage cost/duration and per-delivery model usage, one JSONL per product (generic engine onward; `ledger.py` added after Halden Run 5).
 - [deliveries/](deliveries/) — Every delivery answer per run (`request_id`, kind, version, status).
-- [molds/](molds/) — Discovered client molds: [halden-trail.mold.json](molds/halden-trail.mold.json), [larkspur-pantry.mold.json](molds/larkspur-pantry.mold.json) (Run 2, best), [larkspur-pantry.run1.mold.json](molds/larkspur-pantry.run1.mold.json) (Run 1).
+- [molds/](molds/) — Discovered client molds: [halden-trail.mold.json](molds/halden-trail.mold.json), [larkspur-pantry.mold.json](molds/larkspur-pantry.mold.json) (Run 2), [larkspur-pantry.run4-1.0.0.mold.json](molds/larkspur-pantry.run4-1.0.0.mold.json) and [run4-1.1.0](molds/larkspur-pantry.run4-1.1.0.mold.json) (Run 4, best), [larkspur-pantry.run1.mold.json](molds/larkspur-pantry.run1.mold.json) (Run 1).
 - [checks/](checks/) — Examiner checks outside `src/` (one per mold rule) and planted bugs that prove they catch failures.
 - [docs/debriefs/](docs/debriefs/) — Sim Hours debriefs copied after each Final run, with our diagnosis and fixes.

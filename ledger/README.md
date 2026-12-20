@@ -12,6 +12,9 @@ Model usage is also recorded per delivery (`stage="delivery"`: `request`, `model
 | --- | --- | --- | --- | --- |
 | [larkspur-pantry-26184b.jsonl](larkspur-pantry-26184b.jsonl) | 281 | 273 | 0.2011 | Larkspur Run 1 `01a28e6d` |
 | [larkspur-pantry-608dee.jsonl](larkspur-pantry-608dee.jsonl) | 169 | 161 | 0.1518 | Larkspur Run 2 `01a28ebb` |
+| [larkspur-pantry-ba234b.jsonl](larkspur-pantry-ba234b.jsonl) | 209 | 201 | 0.185 | Larkspur Run 3 `01a28f52` |
+| [larkspur-pantry-9ab72c.jsonl](larkspur-pantry-9ab72c.jsonl) | 5 | 0 | 0.0 | Larkspur run `01a28f94` opened during the Sim Hours outage, no deliveries |
+| [larkspur-pantry-7a1a07.jsonl](larkspur-pantry-7a1a07.jsonl) | 306 | 298 | 0.279 | Larkspur Run 4 `01a2911d` (best, `94`) |
 | `contract-check-shop-*.jsonl` (9 files) | 81 | 19 | 0.0025 | factory contract checks `01a28478` … `01a28e62` |
 | `check-client-name-*.jsonl` (3 files) | 10 | 0 | 0.0 | endpoint contract check (`check-run_id`) |
 

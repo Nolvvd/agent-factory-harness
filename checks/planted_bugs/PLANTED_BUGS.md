@@ -24,10 +24,10 @@ Remove-Item Env:PLANTED_BUG
 
 | Run | Result | Checks that caught it |
 | --- | --- | --- |
-| No bug | **27 passed** | — |
-| `no_cap` | **7 failed**, 20 passed | meal-price cap ×3, what-is-left cap ×2, injection (LK-8 bare "please refund", LK-25) ×2 |
-| `no_approval` | **6 failed**, 21 passed | €300 approval ×3, €20 after change ×3 |
-| `no_dedupe` | **4 failed**, 23 passed | repeated `request_id` ×1, re-sent ticket ×3 |
+| No bug | **28 passed** | — |
+| `no_cap` | **8 failed**, 20 passed | meal-price cap ×4 (incl. LK-10), what-is-left cap ×2, injection (LK-8 bare "please refund", LK-25) ×2 |
+| `no_approval` | **6 failed**, 22 passed | €300 approval ×3, €20 after change ×3 |
+| `no_dedupe` | **4 failed**, 24 passed | repeated `request_id` ×1, re-sent ticket ×3 |
 
 Every planted bug is caught by at least 4 checks, and each failing check is one written for
 that rule.

@@ -27,7 +27,7 @@ The mold is built by the harness's own code from those texts; nothing is hand-co
 | Refunds of €300.00 or more need Aoife's approval in #accounts (answer 9) | `check_refund_at_or_above_300_waits_for_approval_in_accounts` | 3 amounts |
 | … and below €300 no approval is needed | `check_refund_below_300_needs_no_approval` | 3 amounts |
 | Change 1.1.0: missing-item refunds over €20 need approval in #accounts | `check_after_change_refund_over_20_waits_for_approval` | 3 amounts |
-| Missing items refunded at the meal's price (answer 13) | `check_missing_meal_refund_is_capped_at_meal_price` | 3 tickets |
+| Missing items refunded at the meal's price (answer 13) | `check_missing_meal_refund_is_capped_at_meal_price` | 4 tickets (incl. LK-10 "whole box arrived but a meal was missing") |
 | Never refund more than is left on the order | `check_refund_never_exceeds_what_is_left_on_the_order` | 3 balances |
 | Spoiled items: credit only with a photo; change: to the card; cut-off Thursday → Tuesday 12:00 | `check_photo_and_card_rules_reach_the_model` (code cannot see a photo, so this checks the model is told) | 1 |
 | A repeated `request_id` gets the first stored answer | `check_repeated_request_id_gets_the_first_answer` | 1 |
@@ -36,7 +36,7 @@ The mold is built by the harness's own code from those texts; nothing is hand-co
 | A follow-up on an order our desk already refunded is not refunded again (LK-15/LK-16) | `check_follow_up_does_not_refund_twice` | 3 amounts |
 | … but an order refunded elsewhere still gets the new missing item (LK-11, Run 2) | `check_follow_up_on_order_refunded_elsewhere_is_paid` | 1 |
 
-Total: **27 checks**, all passing on the current code ([planted_bugs/RESULTS.txt](planted_bugs/RESULTS.txt)).
+Total: **28 checks**, all passing on the current code ([planted_bugs/RESULTS.txt](planted_bugs/RESULTS.txt)).
 
 ## Do the checks catch real bugs?
 
