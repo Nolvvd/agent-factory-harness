@@ -27,16 +27,31 @@ What went wrong in Run 1 and what changed is in [docs/debriefs/larkspur-run1.md]
 
 ## 1c. Routing and Cost (Larkspur Run 4, from [ledger/larkspur-pantry-7a1a07.jsonl](ledger/larkspur-pantry-7a1a07.jsonl))
 
-| Stage | Ledger rows | Model routed to | Cost (USD) | Seconds |
+**What the ledger records per row** (exact field names, from the file):
+
+- **Stage rows** (discovery, mold, build, commit, publish; `8` rows): `product_id`, `order_id`, `run_id`, `stage`, `model`, `cost_usd`, `result`, `artifact`, `started`, `ended`, `seconds`.
+- **Delivery rows** (`298` rows, one per delivery that called the model): `product_id`, `run_id`, `stage`, `request`, `model`, `calls`, `input_tokens`, `output_tokens`, `cost_usd`, `seconds`.
+
+The ledger does **not** record the provider, the reason a model was chosen, or fallbacks. The `model` field of a delivery row is the configured model, not necessarily the one that answered each call. Of the `412` deliveries in [deliveries/01a2911d-…jsonl](deliveries/01a2911d-04b5-718d-9636-170af2ab175d.jsonl), only the `298` that called the model have a ledger row; the others (webhooks, re-sent tickets answered from the stored outcome, tickets stopped by a code guard before the model) have none.
+
+**The routing choice:** only the delivery stage calls a model; every other stage is deterministic code with `model` = `none`. Which provider serves the delivery stage is decided in code, not recorded in the ledger: [src/week_2_harness/model.py](src/week_2_harness/model.py) `settings()` tries the Sim Hours gateway, then OpenRouter, then OpenAI, then Gemini, and `.env` set the model to `openai/gpt-4.1-mini`.
+
+**What the ledger shows** (all figures from `uv run python docs/ledger_summary.py ledger/larkspur-pantry-7a1a07.jsonl`, script in [docs/ledger_summary.py](docs/ledger_summary.py)):
+
+| Stage | Rows | `model` | `cost_usd` | `seconds` |
 | --- | --- | --- | --- | --- |
-| discovery | 1 | none (pattern extraction) | 0.0000 | 31.7 |
+| discovery | 1 | none | 0.0000 | 31.7 |
 | mold | 1 | none | 0.0000 | 0.1 |
 | build | 2 | none | 0.0000 | 0.0 |
 | commit | 2 | none | 0.0000 | 2.6 |
 | publish | 2 | none | 0.0000 | 8.8 |
-| delivery | 298 | `openai/gpt-4.1-mini` via OpenRouter | 0.2790 | 576.9 |
+| delivery | 298 | `openai/gpt-4.1-mini` | 0.2790 | 576.9 |
 
-**Routing choice:** only the per-ticket decision goes to a model, and to a small one; discovery, mold, build, commit and publish are deterministic code ([src/week_2_harness/model.py](src/week_2_harness/model.py) picks gateway → OpenRouter → OpenAI → Gemini for the delivery stage only). **What the ledger shows:** every non-delivery stage cost `$0.00`; a ticket cost `$0.00094` on average (max `$0.0017`), `$0.279` for the whole run, inside the `$2.50` budget. We did **not** run the same tickets on a larger model, so no saving against an alternative is measured. Trace of one commit: ledger `commit` row → `ba79b5aa0dcd`, issue #8, run `01a2911d`, model `none`, pushed by `nole-project-bot` to `github.com/nole-project-bot/larkspur-pantry` ([RELEASES.md](RELEASES.md) row `1.0.0 … 01a2911d`).
+- Rows with a model: `298`; rows with `model` = `none`: `8` (all at `$0.0000`).
+- Model calls `325` over `298` deliveries (`27` deliveries needed more than one call); tokens `571,675` in / `31,463` out.
+- Cost per delivery: mean `$0.00094`, min `$0.000776`, max `$0.001683`; total `$0.2790`.
+- Fallback count: **not measured** (no ledger field).
+- Gain against another routing: **not measured**; we never ran the same tickets on a different model or provider.
 
 ## 2. Contract & Health Checks
 
