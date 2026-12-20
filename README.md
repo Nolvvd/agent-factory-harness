@@ -63,4 +63,5 @@ Declared in [pyproject.toml](pyproject.toml) and pinned in [uv.lock](uv.lock):
 - [deliveries/](deliveries/) — Every delivery answer per run (`request_id`, kind, version, status).
 - [molds/](molds/) — Discovered client molds: [halden-trail.mold.json](molds/halden-trail.mold.json), [larkspur-pantry.mold.json](molds/larkspur-pantry.mold.json) (Run 2), [larkspur-pantry.run4-1.0.0.mold.json](molds/larkspur-pantry.run4-1.0.0.mold.json) and [run4-1.1.0](molds/larkspur-pantry.run4-1.1.0.mold.json) (Run 4, best), [larkspur-pantry.run1.mold.json](molds/larkspur-pantry.run1.mold.json) (Run 1).
 - [checks/](checks/) — Examiner checks outside `src/` (one per mold rule) and planted bugs that prove they catch failures.
+- [docs/GATE_RECORDS.md](docs/GATE_RECORDS.md) — Pre-deploy gate result for every release (59), with commit.
 - [docs/debriefs/](docs/debriefs/) — Sim Hours debriefs copied after each Final run, with our diagnosis and fixes.
